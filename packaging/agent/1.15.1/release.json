@@ -1,0 +1,21 @@
+{
+  "agentVersion": "1.15.1",
+  "bootStatusAbi": 3,
+  "buildFlags": 262,
+  "commit": "ca9e7ba7e9ae",
+  "commitFull": "ca9e7ba7e9ae968ffb777407c538fb194aa885c5",
+  "nsoSha256": "0d5d0a1184ae6889fea28632d21e936f54bf57609e790c20be5a5fd3301b9e16",
+  "profile": "v3_0_3",
+  "protocolVersion": 3,
+  "releaseKeyId": "4eea7a34230f29f9",
+  "schema": 1,
+  "supportedGames": [
+    {
+      "buildId": "FF1D1C05670DB6021C85B624A710B963",
+      "profile": "v3_0_3",
+      "titleId": "01006F8002326000"
+    }
+  ],
+  "tag": "release-1.15.1",
+  "versionSha256": "2675e8c8565a0df756271e8c5c211e50f9598b1427421dcf1add19d173aa8810"
+}

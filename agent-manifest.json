@@ -6,12 +6,10 @@
     "minVersion": "0.1.0"
   },
   "agent": {
-    "version": "0.11.0",
-    "commit": "8fe1c2669d88",
-    "dirty": false,
-    "buildFlags": 2
+    "version": "1.15.1",
+    "commit": "ca9e7ba7e9ae"
   },
-  "baseUrl": "https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/agent/0.11.0/",
+  "baseUrl": "https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/agent/1.15.1/",
   "changelog": "",
   "games": [
     {
@@ -26,8 +24,8 @@
           "name": "subsdk9",
           "source": "subsdk9",
           "target": "atmosphere/contents/01006F8002326000/exefs/subsdk9",
-          "size": 73985,
-          "sha256": "20e380d534243f4f047721d58c01acf44ccab25b1d94ff1c593f9772c69ffa01",
+          "size": 447917,
+          "sha256": "0d5d0a1184ae6889fea28632d21e936f54bf57609e790c20be5a5fd3301b9e16",
           "restart": "game"
         },
         {
@@ -42,18 +40,18 @@
           "name": "acnh-agent.version",
           "source": "acnh-agent.version",
           "target": "atmosphere/contents/01006F8002326000/exefs/acnh-agent.version",
-          "size": 219,
-          "sha256": "4ce2cd7fb1773713eee58f945d01c4a9297797d7ebd180bb4f356f0c30b19039",
+          "size": 250,
+          "sha256": "2675e8c8565a0df756271e8c5c211e50f9598b1427421dcf1add19d173aa8810",
           "restart": "none"
         }
       ]
     }
   ],
   "manager": {
-    "version": "2.4.0",
-    "url": "https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/nro/acnh-manager-2.4.0.nro",
-    "size": 3954829,
-    "sha256": "84cbd62eb0f98ec3a712af3fd66b1233412dd7c6547230907d131138f178c47e",
+    "version": "2.4.1",
+    "url": "https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/nro/acnh-manager-2.4.1.nro",
+    "size": 4327565,
+    "sha256": "ab4e4dd9b43a041d6e84312afae836e8bd520dc651755fb4ed0f10da2a36893f",
     "changelog": ""
   }
 }
