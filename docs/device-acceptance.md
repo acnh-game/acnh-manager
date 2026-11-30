@@ -1833,3 +1833,22 @@ update check: manifest ok (Ed25519), agent 0.11.0
 ```
 
 同一轮还核对了 `0.11.0` 的三件套、内嵌清单和更新检查路径未被改动。测试结束后按 `B` 返回 HOME。
+
+## 2.4.1 正式发布验收(2026-11-30)
+
+ACNH-Manager 2.4.1 内嵌 ACNH Agent 1.15.1。发布链从干净的 `c384223` 执行
+`tools/release.sh --manager-only`,最终 NRO 构建戳为
+`2026-11-30T13:37:51Z+c384223+src:8fe8d79f+release`,不含 `-dirty` 或 `+devaids`。
+
+- NRO 大小 `4,327,565 B`;
+- NRO SHA-256 `fed04aee68cf16718ee9476e1cfa6f0e24f986ec5749cc749b58d6453f755b59`;
+- `tools/verify-release.py --nro` 78 项检查全部通过;
+- Agent NSO SHA-256 `0d5d0a1184ae6889fea28632d21e936f54bf57609e790c20be5a5fd3301b9e16`;
+- 通过 FTP 临时文件 + SHA 回读把 NRO 写入 `switch/ACNH-Manager/acnh-manager.nro`;
+- hbmenu 显示 ACNH-Manager 2.4.1;
+- 首页识别已安装 Agent 状态并提供 1.15.1 更新，实际执行内嵌安装成功；
+- 安装完成后首页显示“Game Agent 已安装，可以使用”、版本 1.15.1、“已是 最新”。
+
+同一 Agent release 已单独完成 ACNH 3.0.3 真机冷启动：Overlay 显示
+`v1.15.1`,`agent.info` 返回 `GAME_READY`、`buildVerified=true`、
+`developmentMode=false`。

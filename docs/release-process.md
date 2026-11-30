@@ -153,9 +153,9 @@ agent-manifest.json.ed25519.sig    Ed25519 签名(过渡版优先验证)
 所以正式通道不需要 romfs / devoptab / 任何服务。**DATA 目录里的文件必须带 `.bin` 后缀**
 (构建规则是 `%.bin.o: %.bin`),文件名里的点会变成下划线。
 
-当前仓库仍锁着已发布的 `acnh-agent 0.11.0`(commit `8fe1c2669d88`,`buildFlags=2`),
-用于新 Manager 的过渡安装。新导入必须带签名证据；Agent 自身是否属于正式构建由 Agent
-发布审计保证，Manager 不再重复锁死版本和功能位。
+当前仓库锁着已发布的 `acnh-agent 1.15.1`(commit `ca9e7ba7e9ae`, release
+`buildFlags=262`)。新导入必须带签名证据；Agent 自身是否属于正式构建由 Agent 发布
+审计保证，Manager 不再把锁里的版本或功能位作为安装兼容门槛。
 
 ## 3. 自检(第 8 步)
 
@@ -294,7 +294,7 @@ raw 请求会 302 到 `raw.giteeusercontent.com` 的带签名地址(2026-09-20 �
 - **发布端的连通性**:托管方的可达性会变(历史上换过一次,当时那家在作者网络上整条链路超时),
   所以每次换托管方或发版都要先核对 raw 地址能匿名取到东西,再谈 App 侧;App 侧对失败的处理是
   如实报错并静默退回内置版本,真机是否稳定以 `docs/device-acceptance.md` 的验收记录为准;
-- **商店收录**:2.4.0 已完成 Manager 源码、forwarder、版本化 NRO 与发布产物验证；升级 PR
-  #1080 的 update 资产已指向 `acnh-manager-2.4.0.nro`，upstream CI 已通过且 PR 当前可合并。
+- **商店收录**:2.4.1 已完成 Manager 源码、forwarder、版本化 NRO、内嵌 Agent 安装和发布产物
+  验证；升级 PR #1080 将复用并更新为 `acnh-manager-2.4.1.nro`。
   1.0.1 的初始收录 PR #852 与 2.2.1 的升级 PR #975 已合并。这里记录的是发布动作状态,
   不是代码功能缺口。

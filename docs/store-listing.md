@@ -45,10 +45,10 @@
 - [ ] 本地测试仓库(`repo.json` + Sphaira 自定义商店源)能完成搜索→安装→更新→卸载;
 - [ ] PR 里带上 `icon.png`(必需)与 `screen.png`/截图(推荐)。
 
-当前发布动作:2.4.0 的代码、重新生成的 forwarder、双签材料和版本化 NRO 已准备；
-现有商店升级 PR 的 update 资产已指向 `acnh-manager-2.4.0.nro`，并通过 upstream CI。2.2.2 的升级 PR
+当前发布动作:2.4.1 的代码、重新生成的 forwarder、双签材料、内嵌 Agent 1.15.1 和版本化 NRO 已准备；
+现有商店升级 PR 将复用并更新 `acnh-manager-2.4.1.nro`。2.2.2 的升级 PR
 [#1080](https://github.com/fortheusers/switch-hbas-repo/pull/1080) 已提交并通过 CI;1.0.1 的初始收录
-PR #852 与 2.2.1 的升级 PR #975 已合并。下表的未勾选项表示本次 2.4.0 上架前仍有本地测试项未完成,
+PR #852 与 2.2.1 的升级 PR #975 已合并。下表的未勾选项表示本次 2.4.1 上架前仍有本地测试项未完成,
 不代表功能未实现。
 
 PR 里该带的文件(其余都是构建期产物,按上游 README 排除):
