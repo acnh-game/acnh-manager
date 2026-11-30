@@ -1,18 +1,18 @@
 {
   "titleId": "05e67f3a16603000",
-  "displayVersion": "2.3.2",
+  "displayVersion": "2.4.0",
   "nroPath": "sdmc:/switch/ACNH-Manager/ACNH-Manager.nro",
   "loaderProject": "sphaira/hbl",
   "loaderVersion": "3.0.0",
   "loaderCommit": "338348e74b6d278bc570a9be5373d25197bf6c8d",
   "loaderMainSha256": "c35d94fd6e82aeb0c7a0ef89354537741a56365d126ceaa26bbc743d3d9d434d",
   "loaderNpdmSha256": "b88b2caa5c4950f04c3ca05148daafe4a4f76a77a2a3d0369e0345b6b71dd7b6",
-  "nacpSha256": "d4880fa00e59bfe20d8c223678c85d2412a0b3267f5d57a8d0d5a7ce4dcb8554",
+  "nacpSha256": "f2fbc5fa6fcc9e566501f580d6074ff779a26c0a78de0654246881621067af80",
   "iconSha256": "e70320d35a74d6774891540af77c52eb73e927af420ee661e502bf8e9ebc0ff7",
   "programContentId": "faa5f2beb5e668f0e365bc1afa5512f86028d4b4c0a67ebf23e740332ed7e1f7",
-  "controlContentId": "a937c0b22ffd5fb88815c69a6defa1b9c3cea9c39b97c21a3a87533725fe712f",
-  "metaContentId": "e88bc3755f518437f442c0bdbd09e1c0ab12c57ddeefd66fec3e47d62ba216ce",
-  "nspSha256": "83739c5f1b7f343247dd8c5dd18d184a6122e6cc490c5a6dc4ed347bb8d847d1",
+  "controlContentId": "70fc93a915a54c774eeba5f9e0c9a318b97cc831be548cf974e13f4c0af16f9e",
+  "metaContentId": "e22068fa2d293a06f9533c5908dd791fc921781bcbd2b9ab47dbc028c2976f14",
+  "nspSha256": "ffa3e1c3a56552de6fff57e77fd96c0d4bdaf128dba30906b37919faebee31c9",
   "size": 264408,
   "loaderSource": {
     "project": "sphaira/hbl",
@@ -23,6 +23,6 @@
     "npdmConfigSha256": "9c0f754ae3363aa4890ed9ca0212aec3015686ae0ceca707b79277198667da53",
     "cmakeListsSha256": "ec720b1fce57f8a1b665418ca9f4b2f46209d3ddde8efdb8a25235e6692e64cf",
     "license": "MIT",
-    "buildImage": "devkitpro/devkita64:20260219"
+    "buildImage": "devkitpro/devkita64:20260219@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282"
   }
 }
