@@ -7,7 +7,9 @@
   },
   "agent": {
     "version": "1.15.1",
-    "commit": "ca9e7ba7e9ae"
+    "commit": "ca9e7ba7e9ae",
+    "dirty": false,
+    "buildFlags": 2
   },
   "baseUrl": "https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/agent/1.15.1/",
   "changelog": "",

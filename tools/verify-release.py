@@ -63,6 +63,10 @@ PAYLOAD_MAP = {
 
 ED25519_DOMAIN = b"ACNH-MANAGER-MANIFEST-v1\0"
 ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
+LEGACY_AGENT_COMPAT = {
+    "dirty": False,
+    "buildFlags": 2,
+}
 
 # The NRO build stamp looks like "2026-09-17T05:17:20Z+68b71a2-dirty+src:445e4876"
 # (see tools/build.sh): UTC time + this repo's commit + [-dirty] + 8 hex chars of the
@@ -94,6 +98,26 @@ def source_tree_hash(repo: pathlib.Path) -> str:
     rels.sort()
     lines = "".join(f"{sha256_of(repo / rel)}  {rel}\n" for rel in rels)
     return hashlib.sha256(lines.encode()).hexdigest()[:8]
+
+
+def strip_legacy_agent_compat(served_agent: object, canonical_agent: object):
+    """Return a canonical-equivalent agent object and its legacy overlay.
+
+    Manager <=2.3.2 requires `dirty` and `buildFlags` and only knows the old
+    semantic-hook-only release flag. The root manifest may carry that one
+    compatibility view while the release record keeps the real 0x106 flags.
+    """
+    if not isinstance(served_agent, dict) or not isinstance(canonical_agent, dict):
+        return served_agent, {}, False
+    normalized = dict(served_agent)
+    overlay = {}
+    for key, expected in LEGACY_AGENT_COMPAT.items():
+        if key in normalized and key not in canonical_agent:
+            overlay[key] = normalized.pop(key)
+    valid = not overlay or overlay == LEGACY_AGENT_COMPAT
+    if not valid:
+        normalized = dict(served_agent)
+    return normalized, overlay, valid
 
 
 def app_version() -> str:
@@ -315,6 +339,14 @@ def main(argv: list[str] | None = None) -> int:
                     latest_error):
         served_without_manager = dict(latest_json)
         manager_entry = served_without_manager.pop("manager", None)
+        served_agent, legacy_overlay, legacy_ok = strip_legacy_agent_compat(
+            served_without_manager.get("agent"), manifest.get("agent"))
+        if legacy_overlay:
+            report.check(
+                legacy_ok,
+                "served manifest uses only the approved legacy Agent compatibility fields",
+                f"overlay={legacy_overlay!r}")
+            served_without_manager["agent"] = served_agent
         report.check(served_without_manager == manifest,
                      "served manifest agent/game fields equal the release record")
         if manager_entry is not None:

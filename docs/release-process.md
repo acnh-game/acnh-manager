@@ -157,6 +157,25 @@ agent-manifest.json.ed25519.sig    Ed25519 签名(过渡版优先验证)
 `buildFlags=262`)。新导入必须带签名证据；Agent 自身是否属于正式构建由 Agent 发布
 审计保证，Manager 不再把锁里的版本或功能位作为安装兼容门槛。
 
+### 2.1 旧 Manager 的清单兼容层
+
+Manager 2.3.2 仍强制要求根清单的 `agent` 对象同时包含 `dirty` 和 `buildFlags`，
+并且只接受旧发布标志 `buildFlags=2`。为了让这些已安装版本仍能看到 Manager 2.4.x
+和 Agent 1.15.1 的升级入口，线上下载的根 `agent-manifest.json` 暂时增加：
+
+```json
+"dirty": false,
+"buildFlags": 2
+```
+
+这组字段只存在于根清单，不写回 `packaging/agent/<版本>/manifest.json` 或
+`data/manifest.bin`；真实发布记录继续保留 `buildFlags=262`。根清单仍由 P-256 和
+Ed25519 双签，`verify-release.py` 只允许这一组明确的旧版兼容差异，其他任何与发布
+记录的偏差仍会失败。
+
+兼容字段不改变 NRO、NRO 哈希或商店 PR。等绝大部分用户升级到 Manager 2.4.x 后，
+从根清单删除这两个字段并重新双签即可，不需要发布新 NRO。
+
 ## 3. 自检(第 8 步)
 
 ```bash

@@ -21,6 +21,25 @@ def load_tool(name: str, filename: str):
 
 
 class ReleaseAssetTests(unittest.TestCase):
+    def test_legacy_agent_compatibility_overlay_is_strict(self):
+        tool = load_tool("manager_verify_release", "verify-release.py")
+        canonical = {"version": "1.15.1", "commit": "ca9e7ba7e9ae"}
+        served = {
+            **canonical,
+            "dirty": False,
+            "buildFlags": 2,
+        }
+        normalized, overlay, ok = tool.strip_legacy_agent_compat(served, canonical)
+        self.assertTrue(ok)
+        self.assertEqual(normalized, canonical)
+        self.assertEqual(overlay, {"dirty": False, "buildFlags": 2})
+
+        normalized, overlay, ok = tool.strip_legacy_agent_compat(
+            {**canonical, "dirty": True, "buildFlags": 262}, canonical)
+        self.assertFalse(ok)
+        self.assertEqual(normalized, {**canonical, "dirty": True, "buildFlags": 262})
+        self.assertEqual(overlay, {"dirty": True, "buildFlags": 262})
+
     def test_store_pkgbuild_uses_versioned_nro_url(self):
         tool = load_tool("manager_make_store", "make-store-package.py")
         with tempfile.TemporaryDirectory() as temporary_dir:
