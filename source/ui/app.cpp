@@ -673,10 +673,10 @@ void App::Collect() {
     }
     /* Development channel: the SD manifest is only read when the official channel is
        unavailable and the settings page explicitly allows dev manifests. */
-    if (!m_have_manifest) {
+    if (!m_have_manifest && m_allow_dev_manifest) {
         bool found = false;
         std::string dev_error;
-        if (!install::ReadManifestFile(*m_sd, m_dev_manifest_path, kAppVersion, !m_allow_dev_manifest,
+        if (!install::ReadManifestFile(*m_sd, m_dev_manifest_path, kAppVersion,
                                        &m_manifest, &found, &dev_error)) {
             dev_error = i18n::Format(i18n::StringId::ManifestInvalid, dev_error.c_str());
         }

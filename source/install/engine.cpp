@@ -556,8 +556,7 @@ bool VerifyInstalledFiles(FsFileSystem &sd, const InstallState &state, std::stri
 }
 
 bool ReadManifestFile(FsFileSystem &sd, const std::string &path, std::string_view app_version,
-                      bool require_release_build, manifest::Manifest *out, bool *found,
-                      std::string *error) {
+                      manifest::Manifest *out, bool *found, std::string *error) {
     std::vector<u8> data;
     std::string read_error;
     if (!ReadWholeFile(sd, path, &data, &read_error)) {
@@ -570,9 +569,7 @@ bool ReadManifestFile(FsFileSystem &sd, const std::string &path, std::string_vie
         *found = true;
     }
     const std::string text(data.begin(), data.end());
-    manifest::ParseOptions options;
-    options.require_release_build = require_release_build;
-    const auto parsed = manifest::Parse(text, app_version, options);
+    const auto parsed = manifest::Parse(text, app_version);
     if (!parsed.ok) {
         if (error != nullptr) {
             *error = parsed.error;

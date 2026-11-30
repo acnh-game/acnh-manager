@@ -45,16 +45,19 @@ CC ?= cc
 CFLAGS ?= -std=c99 -O1 -g -Wall -Wextra -I../source/third_party/qrcodegen
 VENDOR_OBJ := qrcodegen.o
 
-.PHONY: all run clean check-i18n
+.PHONY: all run clean check-i18n python-tests
 all: run
 
-run: check-i18n $(BINARY)
+run: check-i18n python-tests $(BINARY)
 	@./$(BINARY)
 
 # Text() maps ids to rows by index, so the enum and the table order have to agree; nothing in
 # C++ notices a swap (it shows the wrong string at runtime), so check it here.
 check-i18n:
 	@python3 ../tools/check-i18n.py
+
+python-tests:
+	PYTHONPATH=../tools python3 -m unittest discover -s . -p 'test_*.py'
 
 $(BINARY): $(SOURCES) $(HEADERS) $(VENDOR_OBJ)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $(SOURCES) $(VENDOR_OBJ) -o $@ $(LIBS)

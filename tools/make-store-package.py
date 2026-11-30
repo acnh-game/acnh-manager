@@ -22,6 +22,8 @@ import pathlib
 import time
 import zipfile
 
+from release_paths import STABLE_NRO_URL
+
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_NRO = REPO_ROOT / "acnh-manager.nro"
 DEFAULT_OUT = REPO_ROOT / "build" / "scratch" / "store"
@@ -106,7 +108,9 @@ def main(argv: list[str] | None = None) -> int:
     package_dir.mkdir(parents=True, exist_ok=True)
 
     info = {
-        "install_path": f"switch/ACNH-Manager/{args.nro.name}",
+        # The launch path is a store invariant.  The source file may be a build artifact or a
+        # stable/versioned archive name; none of those names may rename the installed NRO.
+        "install_path": f"switch/ACNH-Manager/{name}.nro",
         "info_path": "info.json",
         "title": listing["title"],
         "author": listing["author"],
@@ -146,13 +150,10 @@ def main(argv: list[str] | None = None) -> int:
         generated.write_bytes(source.read_bytes())
         generated_screens.append(generated)
 
-    # pkgbuild.json for the official data repo.  The update asset points at the published NRO,
-    # which -- like the manifest and the agent's three files -- is served straight out of the
-    # repository by Gitee's raw endpoint (see docs/release-process.md 6).  The version is in the
-    # file name on purpose: an update asset has to keep pointing at the NRO of *its* version,
-    # not at whatever was published last.  tools/release.sh copies the built NRO into that path.
-    release_url = (f"https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/nro/"
-                   f"acnh-manager-{version}.nro")
+    # The upstream store keeps one pkgbuild entry across versions.  Its update asset therefore
+    # points at the stable name; tools/release.sh keeps that file byte-identical to the current
+    # versioned archive while retaining the archive for permanent references.
+    release_url = STABLE_NRO_URL
     pkgbuild = {
         "package": name,
         "info": {

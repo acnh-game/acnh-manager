@@ -2,17 +2,23 @@
 """Import an acnh-agent release into this repo (release gate).
 
 Gate (everything must pass before anything is written; failures say why):
-  1. dist/version.json says dirty == false;
-  2. buildFlags == 2 (semantic hook only; DEV / RPC server / any other bit is refused);
-  3. sha256(dist/acnh-agent.nso) == version.json.sha256;
+  1. release.json.sig verifies with the Ed25519 public key shared with the Manager;
+  2. the exact version sidecar and NSO match hashes in that signed manifest;
+  3. the signed manifest declares support for the requested title/build;
   4. the derived main.npdm passes acnh-agent's make-minimal-npdm.py --verify;
   5. the profile's (titleId, buildId) matches --content-id/--build-id.
 
+Agent versions, protocol versions, ABI numbers and build flags are deliberately not
+treated as install compatibility gates. The release pipeline is responsible for
+deciding which build to sign; Manager installs any package that verifies.
+
 On success it writes five things, all of them assets of this repo, and never touches
 acnh-agent's dist/:
-  packaging/agent-lock.json              release lock (version/commit/knobs/hashes/profile)
+  packaging/agent-lock.json              release lock (version/commit/knobs/hashes/profile
+                                           and signed Agent release evidence)
   packaging/agent/<agentVersion>/        release record, original file names kept:
                                            subsdk9 / main.npdm / acnh-agent.version / manifest.json
+                                           release.json / release.json.sig
   data/manifest.bin                      embedded release manifest (json text)
   data/<name>.bin                        embedded payload files (renamed build inputs)
   agent-manifest.json                    the record's manifest again, at the repo root: this is
@@ -25,14 +31,16 @@ and why it installs offline.  Files in DATA must carry the .bin suffix (the buil
 `%.bin.o: %.bin`); dots in the name become underscores, so the embedded name is
 `<source from the manifest, dots replaced>.bin`.
 
-Usage (--nso/--npdm/--version-json are all required: a release must come from artifacts
-built just now, never from whatever sits in acnh-agent/dist; run tools/release.sh for the
-whole chain):
+Usage (--nso/--npdm/--version-json/--release-json/--release-signature are all required:
+a release must come from artifacts built just now, never from whatever sits in
+acnh-agent/dist; run tools/release.sh for the whole chain):
 
     python3 tools/import-agent-release.py \\
         --nso <build output>/acnh-agent.nso \\
         --npdm <derived dir>/main.npdm \\
         --version-json <build output>/version.json \\
+        --release-json <package>/release.json \\
+        --release-signature <package>/release.json.sig \\
         --original-npdm ../../dump/acnh-3.0.3/exefs/main.npdm
 """
 
@@ -45,6 +53,12 @@ import subprocess
 import sys
 import tempfile
 
+from agent_release import (
+    ReleaseEvidenceError,
+    sha256_of,
+    validate_release_evidence,
+)
+
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKSPACE = REPO_ROOT.parent.parent
 AGENT = WORKSPACE / "src" / "acnh-agent"
@@ -53,21 +67,12 @@ DEFAULT_ORIGINAL_NPDM = AGENT / "research" / "acnh-3.0.3" / "exefs"
 DEFAULT_NPDM_TOOL = AGENT / "tools" / "make-minimal-npdm.py"
 DEFAULT_PROFILES = AGENT / "tools" / "profiles.json"
 
-RELEASE_BUILD_FLAGS = 1 << 1  # SEMANTIC_HOOK
 EXEFS = "atmosphere/contents/01006F8002326000/exefs"
 TITLE_ID = "01006F8002326000"
 TITLE_VERSION = 2228224
 DISPLAY_VERSION = "3.0.3"
 DEFAULT_CONTENT_ID = "E10617820DB06889E1638499478DA0DE"
 DEFAULT_BUILD_ID = "FF1D1C05670DB6021C85B624A710B963"
-
-
-def sha256_of(path: pathlib.Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def fail(message: str) -> int:
@@ -84,6 +89,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="main.npdm derived by make-minimal-npdm.py")
     parser.add_argument("--version-json", type=pathlib.Path,
                         help="dist/version.json built just now")
+    parser.add_argument("--release-json", type=pathlib.Path,
+                        help="signed Agent release.json from the verified package")
+    parser.add_argument("--release-signature", type=pathlib.Path,
+                        help="detached release.json.sig from the verified package")
+    parser.add_argument("--release-public-key", type=pathlib.Path,
+                        default=REPO_ROOT / "data" / "agent_ed25519_pubkey.bin",
+                        help="pinned raw Ed25519 release public key")
     parser.add_argument("--original-npdm", type=pathlib.Path, default=None,
                         help="original ACNH main.npdm (used to replay-check the derived NPDM)")
     parser.add_argument("--npdm-tool", type=pathlib.Path, default=DEFAULT_NPDM_TOOL)
@@ -94,28 +106,47 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="run the gate only, write nothing")
     args = parser.parse_args(argv)
 
-    missing = [flag for flag, value in (("--nso", args.nso), ("--npdm", args.npdm),
-                                        ("--version-json", args.version_json))
+    missing = [flag for flag, value in (
+        ("--nso", args.nso),
+        ("--npdm", args.npdm),
+        ("--version-json", args.version_json),
+        ("--release-json", args.release_json),
+        ("--release-signature", args.release_signature),
+    )
                if value is None]
     if missing:
         print(f"error: {' '.join(missing)} required; run tools/release.sh for the whole chain",
               file=sys.stderr)
         return 1
-    for path in (args.nso, args.npdm, args.version_json):
+    for path in (args.nso, args.npdm, args.version_json, args.release_json,
+                 args.release_signature, args.release_public_key, args.profiles):
         if not path.is_file():
             print(f"error: missing input {path}", file=sys.stderr)
             return 1
 
-    version = json.loads(args.version_json.read_text())
-    if version.get("dirty", True):
-        return fail("version.json says dirty=true; rebuild from a clean tree")
-    if int(version.get("buildFlags", 0)) != RELEASE_BUILD_FLAGS:
-        return fail(f"buildFlags={version.get('buildFlags')} is not the release form "
-                    f"({RELEASE_BUILD_FLAGS} = semantic hook only); rebuild with "
-                    f"'make switch SEMANTIC_HOOK=1'")
-    nso_sha = sha256_of(args.nso)
-    if nso_sha != version.get("sha256"):
-        return fail(f"sha256 mismatch: nso={nso_sha} version.json={version.get('sha256')}")
+    profiles = json.loads(args.profiles.read_text())
+    entry = next((profile for profile in profiles.get("profiles", [])
+                  if str(profile.get("titleIdText", "")).upper() == TITLE_ID),
+                 None)
+    if entry is None:
+        return fail(f"profiles.json has no entry for title {TITLE_ID}")
+    profile_id = entry.get("id")
+    if not isinstance(profile_id, str) or not profile_id:
+        return fail("profiles.json profile entry has no id")
+    if str(entry.get("buildId", "")).upper() != args.build_id.upper():
+        return fail(
+            f"profile buildId {entry.get('buildId')} != --build-id {args.build_id}")
+
+    release = json.loads(args.release_json.read_text())
+    release_public_key = args.release_public_key.read_bytes()
+    try:
+        release_identity = validate_release_evidence(
+            release, args.version_json, args.nso, args.release_json,
+            args.release_signature, release_public_key, TITLE_ID, args.build_id)
+    except ReleaseEvidenceError as error:
+        return fail(str(error))
+
+    nso_sha = release_identity["nsoSha256"]
     npdm_sha = sha256_of(args.npdm)
 
     if args.original_npdm is not None:
@@ -130,6 +161,7 @@ def main(argv: list[str] | None = None) -> int:
         # Replay: derive once more from the same original NPDM and require the result to be
         # byte-identical to the file we were handed -- so "the derived NPDM matches the
         # original" is computed, not promised.
+        with tempfile.TemporaryDirectory(prefix="acnh-import-npdm-") as tmp:
             replay = subprocess.run([sys.executable, str(args.npdm_tool),
                                      "--input", str(args.original_npdm), "--outdir", tmp],
                                     capture_output=True, text=True)
@@ -143,18 +175,7 @@ def main(argv: list[str] | None = None) -> int:
             if derived_sha != npdm_sha:
                 return fail(f"NPDM replay mismatch: derived={derived_sha} given={npdm_sha}")
 
-    profile_note = ""
-    if args.profiles.is_file():
-        profiles = json.loads(args.profiles.read_text())
-        entry = next((p for p in profiles.get("profiles", []) if p.get("titleIdText") == TITLE_ID),
-                     None)
-        if entry is None:
-            return fail(f"profiles.json has no entry for title {TITLE_ID}")
-        if entry.get("buildId") != args.build_id:
-            return fail(f"profile buildId {entry.get('buildId')} != --build-id {args.build_id}")
-        profile_note = entry.get("id", "")
-
-    agent_version = version.get("agentVersion", "unknown")
+    agent_version = release_identity["agentVersion"]
     # Both trust anchors are recorded so that changing either one is an explicit, reviewable
     # line in the release diff instead of a silent identity swap.  The P-256 key is required
     # during the migration window; every new signature is Ed25519.
@@ -168,18 +189,23 @@ def main(argv: list[str] | None = None) -> int:
                     "tools/make-ed25519-signing-key.py before importing a release)")
     if ed25519_pubkey.stat().st_size != 32:
         return fail(f"{ed25519_pubkey.relative_to(REPO_ROOT)} must contain 32 raw bytes")
+    if release_public_key != ed25519_pubkey.read_bytes():
+        return fail("release public key differs from the key embedded in ACNH-Manager")
     lock = {
         "agentVersion": agent_version,
-        "commit": version.get("commit"),
-        "dirty": version.get("dirty"),
-        "buildFlags": version.get("buildFlags"),
+        "commit": release_identity["commit"],
+        "agentReleaseTag": release_identity["tag"],
+        "agentReleaseManifestSha256": release_identity["manifestSha256"],
+        "agentReleaseSignatureSha256": release_identity["signatureSha256"],
+        "agentVersionSha256": release_identity["versionSha256"],
+        "agentReleaseKeyId": release_identity["keyId"],
         "nsoSha256": nso_sha,
         "npdmSha256": npdm_sha,
         "signingPublicKeySha256": hashlib.sha256(pubkey.read_bytes()).hexdigest(),
         "ed25519SigningPublicKeySha256":
             hashlib.sha256(ed25519_pubkey.read_bytes()).hexdigest(),
         "game": {
-            "profile": profile_note,
+            "profile": profile_id,
             "titleId": TITLE_ID,
             "version": TITLE_VERSION,
             "displayVersion": DISPLAY_VERSION,
@@ -197,18 +223,22 @@ def main(argv: list[str] | None = None) -> int:
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     lock_path.write_text(json.dumps(lock, indent=2) + "\n")
 
-    # (1) Release record: original file names, packaging/agent/<version>/, held by this repo
-    #     (these four files are what the guide site will host).
+    # (1) Release record: original file names, packaging/agent/<version>/, held by this repo.
+    #     The signed Agent manifest and signature sit beside the three installable payloads.
     record_dir = REPO_ROOT / "packaging" / "agent" / agent_version
     record_dir.mkdir(parents=True, exist_ok=True)
     record_files = {
         "subsdk9": record_dir / "subsdk9",
         "main.npdm": record_dir / "main.npdm",
         "acnh-agent.version": record_dir / "acnh-agent.version",
+        "release.json": record_dir / "release.json",
+        "release.json.sig": record_dir / "release.json.sig",
     }
     shutil.copyfile(args.nso, record_files["subsdk9"])
     shutil.copyfile(args.npdm, record_files["main.npdm"])
     record_files["acnh-agent.version"].write_bytes(args.version_json.read_bytes())
+    shutil.copyfile(args.release_json, record_files["release.json"])
+    shutil.copyfile(args.release_signature, record_files["release.json.sig"])
 
     # (2) Embedded payload: renamed copies of the record above, placed in devkitPro's DATA
     #     directory so bin2s turns them into .rodata symbols at build time.
@@ -229,9 +259,7 @@ def main(argv: list[str] | None = None) -> int:
         "app": {"minVersion": args.app_min_version},
         "agent": {
             "version": agent_version,
-            "commit": version.get("commit"),
-            "dirty": version.get("dirty"),
-            "buildFlags": version.get("buildFlags"),
+            "commit": release_identity["commit"],
         },
         # Where the files of this release are published: the record below, served by Gitee's
         # raw endpoint from `main`.  The project is hosted on Gitee (no separate file server),
@@ -241,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
         "changelog": "",
         "games": [
             {
-                "profile": profile_note,
+                "profile": profile_id,
                 "titleId": TITLE_ID,
                 "version": TITLE_VERSION,
                 "displayVersion": DISPLAY_VERSION,
@@ -286,11 +314,11 @@ def main(argv: list[str] | None = None) -> int:
     latest_path = REPO_ROOT / "agent-manifest.json"
     latest_path.write_text(manifest_text)
 
-    print(f"imported agent {agent_version} (commit {version.get('commit')}, "
-          f"buildFlags {version.get('buildFlags')})")
+    print(f"imported agent {agent_version} (commit {release_identity['commit']})")
     print(f"  lock:    {lock_path.relative_to(REPO_ROOT)}")
     print(f"  record:  {record_dir.relative_to(REPO_ROOT)}/ "
-          f"(subsdk9 / main.npdm / acnh-agent.version / manifest.json)")
+          f"(subsdk9 / main.npdm / acnh-agent.version / manifest.json / "
+          f"release.json / release.json.sig)")
     for name, path in payload_files.items():
         print(f"  payload: {path.relative_to(REPO_ROOT)}  ({name}, "
               f"{path.stat().st_size} B)")

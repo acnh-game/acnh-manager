@@ -15,19 +15,19 @@
 
 | 步 | 做什么 | 关键约束 |
 |---|---|---|
-| 0 | 前置检查 | **两个仓库都必须干净**(本仓库脏 → 构建戳会带 `-dirty`;agent 脏 → 产品带 dirty=true 被门控拒);原始 NPDM 在;docker 在 |
-| 1 | 固定镜像里构建 acnh-agent 发布形态(`make switch SEMANTIC_HOOK=1`) | agent 仓库 `:ro` 挂载,容器里先拷到 `/work` 再构建 —— **它的 `dist/` 不会被读写** |
+| 0 | 前置检查 | **两个仓库都必须干净**;agent `HEAD` 必须恰好有一个 `release-<major>.<minor>.<patch>` tag;原始 NPDM 在;docker 在 |
+| 1 | 固定镜像里执行 acnh-agent 的 `make release` | agent 仓库 `:ro` 挂载,容器里先拷到 `/work` 再构建和签名 —— **它的 `dist/` 不会被读写**;发布私钥只在临时容器内以 `0600` 短暂复制 |
 | 1b | 校验暂存产物来自当前 agent HEAD | 挡住"`--skip-agent-build` 时拿旧产物配新 HEAD 发布":产物自带 `version.json.commit` 与 `commit.txt` 都必须等于 HEAD |
 | 2 | 用 acnh-agent 的 `make-minimal-npdm.py` 从原始 NPDM 派生 `main.npdm` | 原始 NPDM 来自 agent 的 `research/`(只读),产物写进本仓库 `build/scratch/` |
-| 3 | 发布门控 + 导入 | 见第 2 节 |
+| 3 | 发布门控 + 导入 | 验证 Agent `release.json.sig`,并交叉核对版本、协议、ABI、构建标志、NSO 哈希、游戏 profile/title/build;见第 2 节 |
 | 4 | 用固定容器从 hbl 源码编译 loader 并生成 forwarder NSP | 仓库不保存编译后的 loader 二进制;源码与产物哈希进入 provenance |
 | 5 | 构建 NRO(`data/` 经 bin2s 进 `.rodata`) | 与普通构建同一条命令 |
-| 6 | 把 NRO 拷进 `packaging/nro/acnh-manager-<APP_VERSION>.nro`,并把其版本/大小/SHA-256 写入根清单的 `manager` 自更新对象 | 这个 raw 地址就是对外的下载直链(商店 update 资产、指南页和更新中心都指它);文件名的版本号取自 Makefile 的 `APP_VERSION`,不另设一处 |
+| 6 | 同时写 `packaging/nro/acnh-manager-<APP_VERSION>.nro` 与稳定的 `acnh-manager-last.nro`,并把版本/大小/SHA-256 写入根清单 `manager` 对象 | 版本化文件用于归档；`last` 是商店 `pkgbuild.json` 和更新中心的固定地址。每次发布两者必须逐字节一致 |
 | 7 | **给根目录的 `agent-manifest.json` 双签**(`tools/sign-manifest.py`) | 同时生成旧 P-256 `.sig` 和 Ed25519 `.ed25519.sig`;漏任一份 = 一类客户端把清单当垃圾丢掉。P-256 路径用 `--key` / `ACNH_MANAGER_SIGNING_KEY`,Ed25519 路径用 `--ed25519-key` / `ACNH_SIGNING_KEY`,缺任一把都直接拒绝 |
 | 8 | 自检 `tools/verify-release.py` | 见第 3 节;自检同时验签,抓"清单改了没重签" |
 | 9 | 打商店包 | `tools/make-store-package.py` |
 
-前置:acnh-agent 工作树干净、`research/` 里有原始 `main.npdm`、docker 可用、**两把发布签名私钥
+前置:acnh-agent 工作树干净且 HEAD 有正式 release tag、`research/` 里有原始 `main.npdm`、docker 可用、**两把发布签名私钥
 都在**(旧 `~/.switch/acnh-manager-signing-key.pem` 与新
 `~/.switch/acnh-signing-key.pem`,均位于 `~/.switch/`,权限 600);改完代码后先跑
 `make -C tests`。
@@ -46,6 +46,16 @@ git commit -m "release: prepare forwarder for <版本>"
 与发布锁一致,不重跑 agent 构建,也不导入 agent payload;它只构建 Manager NRO、刷新根清单的
 `manager` 对象、双签并执行完整发布自检。
 
+新 Manager 的安装边界只看“是不是我们签名的包、文件是否完整、是否声明支持当前游戏”。
+Agent 版本、协议、ABI、dirty 和 build flags 只作为发布元数据，不再是安装兼容门槛。
+已经发布的老 Manager 二进制仍然硬编码认识 `buildFlags=2`，因此第一次迁移仍需先让它升级；
+这是旧客户端的兼容限制，不是新 Manager 要继续继承的规则。
+
+因此**第一个过渡发布必须走 `--manager-only`**,保留 legacy agent lock,让旧 Manager 仍能验签、
+读取 `manager` 自更新对象并升级。新 Manager 铺开后才运行完整的 Agent 发布链。不能把新 Manager
+与硬化 Agent 塞进同一个第一次发布，否则旧 Manager 会因不认识新 Agent 的 build flags 而拒绝
+整份清单，连 Manager 自更新入口都看不到。
+
 `--manager-only` 不重建 forwarder,并在构建前用 `jq` 强制检查
 `forwarder_nsp_meta.displayVersion == APP_VERSION`;发布自检还会再次检查。forwarder 必须在
 前一提交里,否则 Manager NRO 的构建戳会带 `-dirty`,自检通过也不能作为正式发布件。这套流程适用于
@@ -58,7 +68,8 @@ agent 仓库已有开发提交、但这些提交尚未形成新的正式发布�
 
 1. 提交这一轮的产物:内嵌清单/payload、forwarder 的 `data/forwarder_nsp.bin` 与
    `data/forwarder_nsp_meta.bin`、`packaging/agent/<版本>/`、`packaging/agent-lock.json`、
-   `packaging/nro/acnh-manager-<版本>.nro`、带 `manager` 对象的 `agent-manifest.json`、
+   `packaging/nro/acnh-manager-<版本>.nro`、`packaging/nro/acnh-manager-last.nro`、
+   带 `manager` 对象的 `agent-manifest.json`、
    `agent-manifest.json.sig` 与 `agent-manifest.json.ed25519.sig`;
 2. 分支与 tag 都要同时推到两个远端:
 
@@ -91,21 +102,28 @@ agent 仓库已有开发提交、但这些提交尚未形成新的正式发布�
 ```bash
 python3 tools/import-agent-release.py --dry-run \
     --nso <构建产物>/acnh-agent.nso --npdm <派生目录>/main.npdm \
-    --version-json <构建产物>/version.json --original-npdm <原始 main.npdm>
+    --version-json <构建产物>/version.json \
+    --release-json <发布包>/release.json \
+    --release-signature <发布包>/release.json.sig \
+    --original-npdm <原始 main.npdm>
 ```
 
-`--nso` / `--npdm` / `--version-json` **都是必填**:发布必须来自刚构建出来的产物,不接受
-`acnh-agent/dist/` 里的现成文件(手工跑时也得自己给路径)。
+`--nso` / `--npdm` / `--version-json` / `--release-json` / `--release-signature` **都是必填**:
+发布必须来自刚构建出来的产物,不接受 `acnh-agent/dist/` 里的现成文件(手工跑时也得自己给路径)。
 
-门控(任一不过即拒绝,退出码 2):`dirty=false`、`buildFlags=2`、NSO 哈希与 `version.json` 一致、
-**派生 NPDM 重放校验**(用同一个原始 NPDM 再派生一次、逐字节比对)、profile 的
-`(titleId, buildId)` 一致。落盘内容:
+门控(任一不过即拒绝,退出码 2):`release.json.sig` 用固定领域
+`ACNH-AGENT-RELEASE-v1` 和 Manager 已内嵌的 Ed25519 公钥验签成功；签名清单中的
+`nsoSha256`、`versionSha256` 分别等于实际 NSO 和版本侧车；签名清单声明支持当前
+title/build；`profiles.json` 与命令行指纹一致；**派生 NPDM 重放校验**成功。
+Agent 的版本号、协议、ABI、dirty 和 build flags 不参与这项判定。落盘内容:
 
 ```
-packaging/agent-lock.json          发布锁(版本/commit/开关/文件哈希/构建指纹/
-                                   P-256 公钥指纹 + Ed25519 公钥指纹)
-packaging/agent/<agentVersion>/    发布记录,保留原始文件名(对外托管的就是这四个):
-                                     subsdk9 / main.npdm / acnh-agent.version / manifest.json
+packaging/agent-lock.json          发布锁(版本/commit/文件哈希/构建指纹/P-256 与 Ed25519
+                                   公钥指纹,以及 Agent release tag/清单哈希/签名哈希/
+                                   version 哈希/keyId)
+packaging/agent/<agentVersion>/    发布记录,保留原始文件名:
+                                     subsdk9 / main.npdm / acnh-agent.version / manifest.json /
+                                     release.json / release.json.sig
 data/manifest.bin                  内嵌发布清单(json 文本)
 data/subsdk9.bin                   内嵌 payload 文件(清单里 source=subsdk9)
 data/main_npdm.bin                 内嵌 payload 文件(source=main.npdm)
@@ -123,9 +141,9 @@ agent-manifest.json.ed25519.sig    Ed25519 签名(过渡版优先验证)
 所以正式通道不需要 romfs / devoptab / 任何服务。**DATA 目录里的文件必须带 `.bin` 后缀**
 (构建规则是 `%.bin.o: %.bin`),文件名里的点会变成下划线。
 
-当前已导入的发布:`acnh-agent 0.11.0`(commit `8fe1c2669d88`,`buildFlags=2`)。
-acnh-agent 的 `dist/` 默认是开发构建(`buildFlags=7`,带 RPC server),会被门控拒绝——这是设计如此,
-不要用手工数据绕过它;要出正式产物必须先 `make switch SEMANTIC_HOOK=1` 重新构建。
+当前仓库仍锁着已发布的 `acnh-agent 0.11.0`(commit `8fe1c2669d88`,`buildFlags=2`),
+用于新 Manager 的过渡安装。新导入必须带签名证据；Agent 自身是否属于正式构建由 Agent
+发布审计保证，Manager 不再重复锁死版本和功能位。
 
 ## 3. 自检(第 8 步)
 
@@ -133,8 +151,10 @@ acnh-agent 的 `dist/` 默认是开发构建(`buildFlags=7`,带 RPC server),会�
 python3 tools/verify-release.py --nro acnh-manager.nro
 ```
 
-核对四处一致:发布锁必须仍是发布形态;`packaging/agent/<版本>/` 里三个文件的哈希与锁一致、
-`acnh-agent.version`/`manifest.json` 的内容与锁一致;`data/` 里的内嵌 trio 与发布记录逐字节相同;
+核对四处一致:发布锁内部一致;`packaging/agent/<版本>/` 里三个 payload 的哈希与锁一致、
+`acnh-agent.version`/`manifest.json` 的内容与锁一致;当前锁还必须验证 `release.json.sig`,
+并核对锁里的 release tag、清单哈希、签名哈希、version 哈希与 `keyId`;`data/` 里的内嵌 trio
+与发布记录逐字节相同;
 根清单除可选的 `manager` 对象外必须与发布记录相同,且该对象的大小/哈希/版本必须匹配
 `packaging/nro/` 里的 NRO;
 forwarder 的 NSP 与 `SOURCE.json`/源码哈希一致,且仓库没有编译后的 loader 二进制;给了 `--nro`
@@ -173,7 +193,7 @@ python3 tools/make-store-package.py       # 产出 build/scratch/store/
 
 | 路径 | 用途 |
 |---|---|
-| `packages/acnh-manager/pkgbuild.json` | 提交给官方数据仓库 `fortheusers/switch-hbas-repo` 的元数据(update 资产指向本仓库 `packaging/nro/` 里那份 NRO 的 raw 地址) |
+| `packages/acnh-manager/pkgbuild.json` | 提交给官方数据仓库 `fortheusers/switch-hbas-repo` 的元数据；update 资产长期指向稳定的 `acnh-manager-last.nro` |
 | `packages/acnh-manager/icon.png`、`screen.png` | 商店图标与横幅 |
 | `zips/acnh-manager.zip` | 包内容(`switch/ACNH-Manager/acnh-manager.nro` + `manifest.install` + `info.json`) |
 | `repo.json` | **本地测试仓库**:与官方 CDN 同布局,可作为 Sphaira 自定义商店源验证"搜索→安装→更新→卸载" |
@@ -184,7 +204,7 @@ python3 tools/make-store-package.py       # 产出 build/scratch/store/
    同时推到 `origin` 与 `github`,可选地用
    `gitee release create --tag v<版本> -n "ACNH-Manager <版本>" -b "<说明>"` 建一个给人看的发行版页面;
    **下载不走发行版资产**(Gitee CLI 传不了附件),`pkgbuild.json` 的 update 资产指向仓库里的
-   `packaging/nro/acnh-manager-<版本>.nro` 的 raw 地址(见第 6 节,地址形状 2026-09-20 核对过);
+   稳定 `packaging/nro/acnh-manager-last.nro` 的 raw 地址;
 2. 向 `fortheusers/switch-hbas-repo` 提 PR:新增 `packages/acnh-manager/{pkgbuild.json,icon.png,screen.png}`;
 3. PR 阶段 CI 会构建出一个预览仓库并评论在 PR 里,先按评论自查;
 4. 合并到 main 后 CI(spinarak)重建并部署到 `switch.cdn.fortheusers.org`,当天生效;
@@ -213,7 +233,10 @@ https://gitee.com/acnh-game/acnh-manager/raw/main/
 …/raw/main/agent-manifest.json.sig
 # 过渡版优先读取的 Ed25519 清单签名
 …/raw/main/agent-manifest.json.ed25519.sig
-# App 自身的下载(商店 update 资产与指南页入口)
+# App 当前的稳定下载(商店 update 资产与更新中心)
+…/raw/main/packaging/nro/acnh-manager-last.nro
+
+# 每次发布的不可变归档
 …/raw/main/packaging/nro/acnh-manager-<appVersion>.nro
 ```
 
@@ -242,8 +265,9 @@ raw 请求会 302 到 `raw.giteeusercontent.com` 的带签名地址(2026-09-20 �
   size/sha256 逐个校验后才落盘;
 - raw 端点只认**公开仓库 + 已推送的提交**:改完这两个文件必须提交并 push,线上地址才会更新
   (这是"忘了推"最常见的坑,验收时先核对 raw 地址能取到东西);
-- 发布记录、商店 update 资产与指南页入口给的都是同一个 NRO:仓库里的
-  `packaging/nro/acnh-manager-<appVersion>.nro`,由发布链第 6 步拷进去并随发布一起提交
+- 商店 update 资产固定取稳定的 `acnh-manager-last.nro`;版本化
+  `packaging/nro/acnh-manager-<appVersion>.nro` 永远保留作审计与回滚。发布链第 6 步一次写两份，
+  并在自检中要求逐字节相同
   (`docs/store-listing.md` 上架清单有步骤);
 - 人类看的发布页用 `gitee release create --tag v<appVersion> -n "ACNH-Manager <appVersion>"
   -b "<说明 + 上面的 raw 下载地址>"` 建(tag 先同时推到 `origin` 与 `github`);**Gitee CLI

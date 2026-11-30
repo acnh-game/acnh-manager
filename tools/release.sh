@@ -3,7 +3,7 @@
 # container; --manager-only reuses the locked agent release without consulting or rebuilding
 # the agent tree.
 #
-#   1) build the acnh-agent release form in the pinned image (make switch SEMANTIC_HOOK=1)
+#   1) build and sign the acnh-agent release package in the pinned image (make release)
 #   2) derive main.npdm with acnh-agent's make-minimal-npdm.py from the original NPDM
 #   3) release gate + import -> packaging/agent-lock.json, packaging/agent/<ver>/, data/
 #   4) compile hbl from source and generate the forwarder NSP
@@ -23,7 +23,7 @@
 #   ./tools/release.sh --key ~/.switch/acnh-manager-signing-key.pem \
 #       --ed25519-key ~/.switch/acnh-signing-key.pem
 #
-# Needs docker (pinned image devkitpro/devkita64:20260219); inside the sandbox docker needs
+# Needs docker (the 20260219 image is pinned by digest below); inside the sandbox docker needs
 # escalation.  Both signing keys live outside this repository: the legacy P-256 key is
 # documented by tools/make-signing-key.py, and the new Ed25519 key by
 # tools/make-ed25519-signing-key.py.
@@ -38,7 +38,7 @@ else
     agent_dir=""
 fi
 workspace_dir="$(cd "${repo_dir}/../.." && pwd)"
-image="devkitpro/devkita64:20260219"
+image="devkitpro/devkita64:20260219@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282"
 stage="${repo_dir}/build/scratch/agent-release"
 # Original ACNH main.npdm -- the only input of the NPDM derivation; acnh-agent keeps it
 # in the canonical workspace dump.
@@ -96,10 +96,24 @@ if [ -n "$(git -C "${repo_dir}" status --porcelain)" ]; then
 fi
 if [ "${manager_only}" -eq 0 ]; then
     head_commit="$(git -C "${agent_dir}" rev-parse --short=12 HEAD)"
+    head_commit_full="$(git -C "${agent_dir}" rev-parse HEAD)"
     if [ -n "$(git -C "${agent_dir}" status --porcelain)" ]; then
         echo "error: acnh-agent working tree is dirty; a release must come from a clean commit (otherwise version.json carries dirty=true and the gate refuses it)" >&2
         exit 2
     fi
+    agent_release_tags="$(
+        git -C "${agent_dir}" tag --points-at HEAD |
+            grep -E '^release-[0-9]+\.[0-9]+\.[0-9]+$' || true
+    )"
+    agent_release_tag_count="$(
+        printf '%s\n' "${agent_release_tags}" | awk 'NF { count += 1 } END { print count + 0 }'
+    )"
+    if [ "${agent_release_tag_count}" -ne 1 ]; then
+        echo "error: acnh-agent HEAD must carry exactly one release-<major>.<minor>.<patch> tag" >&2
+        echo "       found: ${agent_release_tags:-none}" >&2
+        exit 2
+    fi
+    agent_release_tag="${agent_release_tags}"
     [ -f "${original_npdm}" ] || { echo "error: original main.npdm not found: ${original_npdm}" >&2; exit 2; }
 else
     [ -f "${repo_dir}/packaging/agent-lock.json" ] || {
@@ -132,7 +146,7 @@ app_version="$(sed -n 's/^APP_VERSION[[:space:]]*:=[[:space:]]*//p' "${repo_dir}
     exit 2
 }
 if [ "${manager_only}" -eq 0 ]; then
-    echo "acnh-agent: ${agent_dir} @ ${head_commit} (clean tree)"
+    echo "acnh-agent: ${agent_dir} @ ${head_commit} (clean, ${agent_release_tag})"
 else
     echo "acnh-agent: ${reused_agent_version} @ ${reused_agent_commit} (locked release reused; not rebuilt)"
 fi
@@ -143,7 +157,7 @@ echo "Ed25519 signing key: ${ed25519_signing_key}"
 if [ "${manager_only}" -eq 1 ]; then
     step "1/9-3/9 manager-only: reuse the locked agent release and embedded payload"
 elif [ "${skip_agent_build}" -eq 0 ]; then
-    step "1/9 build the acnh-agent release form in the container (SEMANTIC_HOOK=1)"
+    step "1/9 build and sign the acnh-agent release package in the container"
     command -v docker >/dev/null || { echo "error: docker is required" >&2; exit 2; }
     rm -rf "${stage}"
     mkdir -p "${stage}"
@@ -152,20 +166,39 @@ elif [ "${skip_agent_build}" -eq 0 ]; then
     echo "paths end up in read-only data, and pinning them is what makes one commit build the same bytes."
     docker run --rm --platform linux/amd64 \
         -v "${agent_dir}:/agent:ro" -v "${stage}:/stage" \
+        -v "${ed25519_signing_key}:/release-signing-key.pem:ro" \
+        -v "${repo_dir}/data/agent_ed25519_pubkey.bin:/release-public-key.bin:ro" \
+        -e ACNH_AGENT_RELEASE_TAG="${agent_release_tag}" \
         "${image}" \
         bash -lc 'set -euo pipefail
+            trap '\''rm -f /tmp/acnh-agent-release-key.pem'\'' EXIT
             rm -rf /work && mkdir -p /work
             (cd /agent && tar --exclude=./research --exclude=./dist --exclude=./build -cf - .) \
                 | (cd /work && tar -xf -)
             cd /work
+            git config --global --add safe.directory /work
+            cp /release-signing-key.pem /tmp/acnh-agent-release-key.pem
+            chmod 600 /tmp/acnh-agent-release-key.pem
             source /opt/devkitpro/switchvars.sh
-            make switch SEMANTIC_HOOK=1
-            cp dist/acnh-agent.nso /stage/acnh-agent.nso
-            cp dist/version.json /stage/version.json
-            git rev-parse --short=12 HEAD > /stage/commit.txt'
+            make release \
+                RELEASE_SIGNING_KEY=/tmp/acnh-agent-release-key.pem \
+                RELEASE_PUBLIC_KEY=/release-public-key.bin \
+                RELEASE_TAG="$ACNH_AGENT_RELEASE_TAG"
+            cp dist/acnh-3.0.3-verified/subsdk9 /stage/acnh-agent.nso
+            cp dist/acnh-3.0.3-verified/version.json /stage/version.json
+            cp dist/acnh-3.0.3-verified/release.json /stage/release.json
+            cp dist/acnh-3.0.3-verified/release.json.sig /stage/release.json.sig
+            git rev-parse --short=12 HEAD > /stage/commit.txt
+            git rev-parse HEAD > /stage/commit-full.txt'
 else
     step "1/9 skipping the agent build (reusing ${stage})"
     [ -f "${stage}/acnh-agent.nso" ] || { echo "error: ${stage} has no artifact from a previous build" >&2; exit 2; }
+    for staged_release_file in version.json release.json release.json.sig; do
+        [ -f "${stage}/${staged_release_file}" ] || {
+            echo "error: ${stage} has no ${staged_release_file}; rebuild the release stage" >&2
+            exit 2
+        }
+    done
 fi
 
 if [ "${manager_only}" -eq 0 ]; then
@@ -180,7 +213,11 @@ if [ "${manager_only}" -eq 0 ]; then
         echo "error: ${stage}/commit.txt does not match agent HEAD (was the stage dir mixed by hand?)" >&2
         exit 2
     fi
-    echo "  staged commit ${staged_commit} == agent HEAD"
+    if [ -f "${stage}/commit-full.txt" ] && [ "$(tr -d '\n' < "${stage}/commit-full.txt")" != "${head_commit_full}" ]; then
+        echo "error: ${stage}/commit-full.txt does not match agent HEAD" >&2
+        exit 2
+    fi
+    echo "  staged commit ${staged_commit} (${head_commit_full}) == agent HEAD"
 
     step "2/9 derive main.npdm (pure Python, original NPDM opened read-only)"
     python3 "${agent_dir}/tools/make-minimal-npdm.py" \
@@ -191,6 +228,8 @@ if [ "${manager_only}" -eq 0 ]; then
         --nso "${stage}/acnh-agent.nso" \
         --npdm "${stage}/npdm/main.npdm" \
         --version-json "${stage}/version.json" \
+        --release-json "${stage}/release.json" \
+        --release-signature "${stage}/release.json.sig" \
         --original-npdm "${original_npdm}"
 fi
 
@@ -226,8 +265,10 @@ step "6/9 publish the NRO into packaging/nro/ (served by Gitee raw; the store li
 if [ "${skip_nro}" -eq 0 ]; then
     mkdir -p "${repo_dir}/packaging/nro"
     cp "${repo_dir}/acnh-manager.nro" "${repo_dir}/packaging/nro/acnh-manager-${app_version}.nro"
+    cp "${repo_dir}/acnh-manager.nro" "${repo_dir}/packaging/nro/acnh-manager-last.nro"
     echo "  packaging/nro/acnh-manager-${app_version}.nro <- acnh-manager.nro"
-    echo "  commit it with the release: that raw URL is what players and the store download"
+    echo "  packaging/nro/acnh-manager-last.nro    <- acnh-manager.nro (stable store URL)"
+    echo "  commit both: the versioned file is the archive; last always tracks the newest build"
     python3 "${repo_dir}/tools/update-manager-manifest.py" \
         --version "${app_version}" \
         --nro "${repo_dir}/packaging/nro/acnh-manager-${app_version}.nro"

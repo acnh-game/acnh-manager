@@ -9,7 +9,7 @@
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
-image="devkitpro/devkita64:20260219"
+image="devkitpro/devkita64:20260219@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282"
 dev_aids=1
 app_version="${APP_VERSION:-}"
 for arg in "$@"; do

@@ -295,6 +295,8 @@ std::string SampleManifest() {
     return text;
 }
 
+std::string ReplaceOnce(std::string text, const std::string &from, const std::string &to);
+
 void TestJsonBasics() {
     const char *text = R"({"a":1,"b":[true,false,null,"x\ny"],"c":{"d":-2.5e3,"e":"\u00e9\ud83d\ude00"}})";
     acnh_manager::json::Value root;
@@ -415,6 +417,30 @@ void TestManifestOk() {
     CHECK(game.files.back().restart == "none");
     CHECK(!result.manifest.manager.present);
 
+    const auto current =
+        acnh_manager::manifest::Parse(
+            ReplaceOnce(SampleManifest(), "\"buildFlags\": 2",
+                        "\"buildFlags\": 262"),
+            "0.1.0");
+    CHECK(current.ok);
+    CHECK(current.manifest.agent.build_flags == 262);
+
+    const auto future =
+        acnh_manager::manifest::Parse(
+            ReplaceOnce(
+                ReplaceOnce(SampleManifest(), "\"buildFlags\": 2", "\"buildFlags\": 999"),
+                "\"dirty\": false", "\"dirty\": true"),
+            "0.1.0");
+    CHECK(future.ok);
+    CHECK(future.manifest.agent.build_flags == 999);
+    CHECK(future.manifest.agent.dirty);
+
+    const auto without_metadata =
+        ReplaceOnce(SampleManifest(), R"(, "dirty": false, "buildFlags": 2)", "");
+    const auto metadata_optional =
+        acnh_manager::manifest::Parse(without_metadata, "0.1.0");
+    CHECK(metadata_optional.ok);
+
     std::string with_manager = SampleManifest();
     const std::size_t closing = with_manager.find_last_of('}');
     with_manager.insert(closing, R"(,
@@ -450,8 +476,9 @@ void TestManifestRejects() {
     };
     const Case cases[] = {
         {"schema", ReplaceOnce(base, "\"schema\": 1", "\"schema\": 2"), "schema"},
-        {"dirty", ReplaceOnce(base, "\"dirty\": false", "\"dirty\": true"), "dirty"},
-        {"flags", ReplaceOnce(base, "\"buildFlags\": 2", "\"buildFlags\": 7"), "buildFlags"},
+        {"dirty-type", ReplaceOnce(base, "\"dirty\": false", "\"dirty\": 0"), "dirty"},
+        {"flags-type", ReplaceOnce(base, "\"buildFlags\": 2", "\"buildFlags\": \"2\""),
+         "buildFlags"},
         {"target",
          ReplaceOnce(base, "atmosphere/contents/01006F8002326000/exefs/subsdk9", "../evil/subsdk9"),
          "safe relative path"},

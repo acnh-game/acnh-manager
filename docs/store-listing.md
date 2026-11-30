@@ -38,11 +38,11 @@
 - [ ] `packaging/listing.json` 的中英文案与当前功能一致(尤其"当前支持范围");
 - [x] `assets/icon.png` 与 `assets/screen.png`(横幅)都是最新设计稿;
 - [x] 截图已更新为 2.2.1 英文界面(`assets/screenshots/`,真机四张;2.2.2 沿用);
-- [ ] 仓库里的 `packaging/nro/acnh-manager-<版本>.nro` 与本次构建的产物哈希一致,且位在
-      `https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/nro/acnh-manager-<版本>.nro`
-      —— `pkgbuild.json` 的 update 资产就指向这个 permalink(见 `tools/make-store-package.py`)。
-      形状已核对(2026-09-20:raw 地址匿名可取,会 302 到 `raw.giteeusercontent.com` 的签名地址);
-      文件名的版本号来自 Makefile 的 `APP_VERSION`,由 `tools/release.sh` 第 5 步拷入;
+- [ ] `packaging/nro/acnh-manager-<版本>.nro` 与稳定的
+      `packaging/nro/acnh-manager-last.nro` 都与本次构建逐字节一致;`pkgbuild.json` 的 update
+      资产固定指向
+      `https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/nro/acnh-manager-last.nro`。
+      版本化文件永久保留，`last` 每次发布随最新版更新；
 - [ ] 本地测试仓库(`repo.json` + Sphaira 自定义商店源)能完成搜索→安装→更新→卸载;
 - [ ] PR 里带上 `icon.png`(必需)与 `screen.png`/截图(推荐)。
 

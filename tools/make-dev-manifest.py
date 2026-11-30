@@ -2,7 +2,6 @@
 """Build a "dev manifest" plus payload directory from acnh-agent build output (for on-device dry runs).
 
 It does three things:
-It does three things:
   1. read acnh-agent's dist/version.json, dist/acnh-agent.nso and the derived NPDM;
   2. write dev-manifest.json following the current contract (**keeping the real buildFlags/dirty**);
 
@@ -10,8 +9,9 @@ Output goes to the ignored build/scratch/dev-payload/, which tools/deploy-nro.py
     /switch/ACNH-Manager/dev-manifest.json
     /switch/ACNH-Manager/payload/{subsdk9,main.npdm,acnh-agent.version}
 
-Note: a development build carries the DEV/RPC bits and the manifest check refuses it by design;
-that gate is deliberate.  To dry-run the flow, allow dev manifests on the app's settings page.
+Note: production and development manifests use the same parser. Manager does not treat
+build flags or Agent versions as compatibility gates; the development channel is still
+opt-in because its SD-card manifest is not covered by the network release signature.
 
 Usage:
     python3 tools/make-dev-manifest.py
@@ -126,9 +126,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"wrote {manifest_path}")
     for name, _source, target, sha, _restart in files:
         print(f"  {out_payload / name}  ->  {target}  sha256={sha[:16]}…")
-    if manifest["agent"]["buildFlags"] != 2 or manifest["agent"]["dirty"]:
-        print("note: this is a development build and the release gate will refuse it; "
-              "allow dev manifests in the app settings for an on-device dry run.")
+    if manifest["agent"].get("dirty"):
+        print("note: this is a dirty development build; allow dev manifests in the app "
+              "settings for an on-device dry run.")
     return 0
 
 

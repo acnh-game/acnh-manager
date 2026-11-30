@@ -7,8 +7,8 @@
 
    Contract highlights (full text: ../../../docs/acnh_manager_plan.md section 6):
    - schema must equal kSchemaVersion;
-   - agent.dirty must be false and agent.buildFlags must equal kReleaseBuildFlags (semantic
-     hook bit only); anything else is "not a release artifact" and is refused;
+   - agent build metadata is descriptive, not an install compatibility gate; a signed release
+     may use any version and feature set without requiring a Manager update;
    - every file: target must be a safe path relative to sdmc:/, size > 0, sha256 is 64 hex
      digits;
    - in strict mode (the default) a single mismatch rejects the whole manifest: no "skip
@@ -20,8 +20,6 @@
 namespace acnh_manager::manifest {
 
 inline constexpr int kSchemaVersion = 1;
-/* Semantic hook bit (bit1); a release build must not carry DEV / RPC server / anything else. */
-inline constexpr std::uint32_t kReleaseBuildFlags = 1u << 1;
 /* Hard ceiling for the self-update NRO loaded into memory by the worker. */
 inline constexpr std::uint64_t kManagerNroMaxBytes = 32ull * 1024 * 1024;
 
@@ -48,7 +46,7 @@ struct AgentInfo {
     std::string version;
     std::string commit;
     std::uint32_t build_flags{0};
-    bool dirty{true};
+    bool dirty{false};
 };
 
 /* The self-update half of the same signed release manifest.  The remote manifest may carry it;
@@ -80,15 +78,8 @@ struct ParseResult {
     Manifest manifest;
 };
 
-struct ParseOptions {
-    /* The release path requires dirty=false and only the semantic hook bit; a dev manifest
-       may relax both (the caller then has to label it a "dev manifest" in the UI). */
-    bool require_release_build{true};
-};
-
 /* app_version is dotted decimal (e.g. "0.1.0"); it validates app.minVersion. */
-ParseResult Parse(std::string_view text, std::string_view app_version,
-                  ParseOptions options = ParseOptions{});
+ParseResult Parse(std::string_view text, std::string_view app_version);
 
 /* target safety check: non-empty, no leading '/', no '\\', no ".." component. */
 bool IsSafeTarget(std::string_view target);

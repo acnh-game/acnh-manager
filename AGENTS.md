@@ -57,9 +57,10 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   - 任意 API:`gitee api /repos/acnh-game/acnh-manager/releases`(带认证;`--search` 能查端点);
   - 发版页:`gitee release create --tag v<版本> -n "..." -b "..."`(**CLI 不能给发行版传附件**,
     所以 NRO 不走发行版资产,见下);
-- **NRO 就是仓库里的一个文件**:`packaging/nro/acnh-manager-<版本>.nro`,由 `tools/release.sh`
-  第 5 步拷进去,raw 地址就是商店包 update 资产与指南页指向的 permalink(带版本号是有意的:
-  某个版本的 update 资产必须永远指向那个版本的 NRO)。
+- **NRO 同时保留版本化归档和稳定入口**:每次发布都写
+  `packaging/nro/acnh-manager-<版本>.nro` 与 `packaging/nro/acnh-manager-last.nro`,两者必须逐字节
+  一致。版本化文件用于审计和永久引用;`last` 是上游商店 `pkgbuild.json` 的固定 update 地址,
+  让上游 PR 尚未更新时玩家仍能下载最新版。不得只更新其中一个。
 - 推送与打 tag 直接用 git,但不要依赖不带远端名的默认 `git push`:默认远端只会覆盖一边。
   分支与 tag 都显式按下一段的两远端命令推送。
 - **两个远端,推送必须两边都走**:`origin` 是 Gitee(默认),`github` =
@@ -75,9 +76,13 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
 
 - 只读参考 `src/libnx`、`src/Atmosphere-src`、`src/acnh-agent`;不要在本仓库复制它们的源码。
 - 内嵌 payload 只能来自 acnh-agent 通过门控的发布产物:**发布走 `tools/release.sh`**(容器内现场构建
-  agent 发布版,agent 仓库只读、`dist/` 不被碰),由导入工具写入 `packaging/agent/<版本>/`(发布记录,
-  原始文件名)与 `data/`(bin2s 构建输入,必须带 `.bin` 后缀)。不得手工拷入未校验的二进制;
+  agent 发布版,agent 仓库只读、`dist/` 不被碰),由导入工具验证 Agent 的 `release.json.sig`
+  后写入 `packaging/agent/<版本>/`(发布记录,原始文件名,当前发布还含签名证据)与 `data/`
+  (bin2s 构建输入,必须带 `.bin` 后缀)。不得手工拷入未校验的二进制;
   发布后跑 `tools/verify-release.py --nro acnh-manager.nro` 核对四处一致。
+  **Manager 只把 Agent 签名、被签名清单覆盖的文件哈希和目标 title/build 当安装门槛；
+  Agent 版本、协议、ABI、dirty、build flags 只是元数据**。未来已签名 Agent 不应要求同步升级
+  Manager；严格 release 构建策略由 acnh-agent 自己的发布审计执行。
 - 过程性材料(spike 日志、截图、构建输出)放已忽略的 `build/scratch/`,不进 `docs/`。
 - **指南页的兜底文件由工具生成,不要手抄**:`tools/sync-guide-fallback.py` 把当前发布版本的 NRO 与 agent
   三件套按 SD 卡目录结构写进 `src/acnh-chat-code-guide/public/`(另一个仓库,单独提交、单独部署),
@@ -237,10 +242,12 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   `tools/build-forwarder.py` 从 `packaging/forwarder/hbl-3.0.0/` 的固定源码在 devkitPro 容器中
   现场编译 loader,再交给 `tools/make-forwarder-nsp.py` 构造三个 NCA 并打包;它由 bin2s 编进 NRO。
   旁边的 `data/forwarder_nsp_meta.bin` 是构建自检读取的来源/内容 id/哈希记录,不供运行时使用。
-- `packaging/agent/<版本>/`:发布记录(subsdk9 / main.npdm / acnh-agent.version / manifest.json),
-  与 `data/` 同源,也是对外托管的四个文件(玩家侧靠 Gitee raw 直取;仓库根目录还有一份
+- `packaging/agent/<版本>/`:发布记录(subsdk9 / main.npdm / acnh-agent.version / manifest.json;
+  当前发布的记录另含 `release.json` 与 `release.json.sig`),前四个与 `data/` 同源并对外托管
+  (玩家侧靠 Gitee raw 直取;仓库根目录还有一份
   `agent-manifest.json` 是它的副本,给 App 的更新检查读);`packaging/agent-lock.json` 是发布锁。
-  `packaging/nro/`:每次发布拷进来的 `acnh-manager-<版本>.nro`(对外下载就是它的 raw 地址)。
+  `packaging/nro/`:每次发布写 `acnh-manager-<版本>.nro` 和稳定别名
+  `acnh-manager-last.nro`;Manager 更新对象与上游商店都使用 `last`。
 - `tools/`:开发与真机迭代工具(见 `docs/tools-guide.md`)。
 - `tests/`:主机侧单元测试(`make -C tests`);`packaging/`:商店打包输入与 `pkgbuild.json`;
   `docs/device-acceptance.md`:真机验收记录。

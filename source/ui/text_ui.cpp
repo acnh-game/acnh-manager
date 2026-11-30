@@ -78,11 +78,13 @@ void TextUi::Run(acnh_manager::Log *log, FsFileSystem &sd) {
         bool has_manifest = false;
         std::string manifest_error;
         bool found = false;
-        if (!install::ReadManifestFile(sd, kDevManifestPath, acnh_manager::kAppVersion, !allow_dev_manifest,
-                                       &manifest, &found, &manifest_error)) {
-            manifest_error = "manifest invalid: " + manifest_error;
-        } else {
-            has_manifest = found;
+        if (allow_dev_manifest) {
+            if (!install::ReadManifestFile(sd, kDevManifestPath, acnh_manager::kAppVersion,
+                                           &manifest, &found, &manifest_error)) {
+                manifest_error = "manifest invalid: " + manifest_error;
+            } else {
+                has_manifest = found;
+            }
         }
         const auto gate = install::Evaluate(has_manifest ? &manifest : nullptr, report.build);
         const auto plan = install::Plan(gate, has_state ? &state : nullptr, manifest.agent);
@@ -176,13 +178,16 @@ void TextUi::Run(acnh_manager::Log *log, FsFileSystem &sd) {
             bool has_manifest = false;
             std::string manifest_error;
             bool found = false;
-            if (!install::ReadManifestFile(sd, kDevManifestPath, acnh_manager::kAppVersion, !allow_dev_manifest,
-                                           &manifest, &found, &manifest_error)) {
-                status = "install refused: " + manifest_error;
-                refresh(nullptr);
-                continue;
+            if (allow_dev_manifest) {
+                if (!install::ReadManifestFile(sd, kDevManifestPath,
+                                               acnh_manager::kAppVersion, &manifest,
+                                               &found, &manifest_error)) {
+                    status = "install refused: " + manifest_error;
+                    refresh(nullptr);
+                    continue;
+                }
+                has_manifest = found;
             }
-            has_manifest = found;
             const auto report = env::Collect(sd);
             const auto gate = install::Evaluate(has_manifest ? &manifest : nullptr, report.build);
             const auto plan = install::Plan(gate, has_state ? &state : nullptr, manifest.agent);

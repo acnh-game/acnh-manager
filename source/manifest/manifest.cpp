@@ -215,7 +215,7 @@ int CompareVersions(std::string_view lhs, std::string_view rhs) {
     return 0;
 }
 
-ParseResult Parse(std::string_view text, std::string_view app_version, ParseOptions options) {
+ParseResult Parse(std::string_view text, std::string_view app_version) {
     ParseResult result;
     json::Value root;
     std::string json_error;
@@ -259,23 +259,22 @@ ParseResult Parse(std::string_view text, std::string_view app_version, ParseOpti
     result.manifest.agent.commit = StringField(agent, "commit", false, &ok, &result.error, "agent");
     const json::Value *flags = agent->Find("buildFlags");
     const json::Value *dirty = agent->Find("dirty");
-    if (flags == nullptr || !flags->IsNumber() || dirty == nullptr || !dirty->IsBool()) {
-        result.error = "manifest: agent requires numeric buildFlags and boolean dirty";
+    if (flags != nullptr && !flags->IsNumber()) {
+        result.error = "manifest: agent buildFlags must be numeric when present";
         return result;
     }
-    result.manifest.agent.build_flags = static_cast<std::uint32_t>(json::IntOr(*flags, 0));
-    result.manifest.agent.dirty = dirty->boolean;
+    if (dirty != nullptr && !dirty->IsBool()) {
+        result.error = "manifest: agent dirty must be boolean when present";
+        return result;
+    }
+    if (flags != nullptr) {
+        result.manifest.agent.build_flags =
+            static_cast<std::uint32_t>(json::IntOr(*flags, 0));
+    }
+    if (dirty != nullptr) {
+        result.manifest.agent.dirty = dirty->boolean;
+    }
     if (!ok) {
-        return result;
-    }
-    if (options.require_release_build && result.manifest.agent.dirty) {
-        result.error = "manifest: agent build is dirty; refusing a non-release artifact";
-        return result;
-    }
-    if (options.require_release_build && result.manifest.agent.build_flags != kReleaseBuildFlags) {
-        result.error = Describe(
-            "manifest: agent buildFlags=%#x is not the release form (%#x = semantic hook only)",
-            result.manifest.agent.build_flags, kReleaseBuildFlags);
         return result;
     }
     if (!result.manifest.app_min_version.empty() &&

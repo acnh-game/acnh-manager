@@ -6,7 +6,8 @@ one the lock describes?".  This tool turns that into an exit code, so it can run
 commit or in CI.
 
 Checks:
-  1. the lock is still a release form (dirty=false, buildFlags=2 = semantic hook only);
+  1. the lock is internally consistent; a current lock must also carry valid,
+     signed Agent release evidence, while legacy locks remain readable;
   2. packaging/agent/<version>/ matches the lock: subsdk9/main.npdm hashes, the contents of
      acnh-agent.version, and manifest.json against the files sitting next to it;
   3. data/ (the bin2s build input) is byte-identical to the release record;
@@ -40,10 +41,18 @@ import subprocess
 import sys
 import tempfile
 
+from agent_release import (
+    RELEASE_EVIDENCE_FIELDS,
+    ReleaseEvidenceError,
+    load_json,
+    sha256_of,
+    validate_lock_evidence,
+)
+from release_paths import STABLE_NRO_NAME, STABLE_NRO_URL
+
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_LOCK = REPO_ROOT / "packaging" / "agent-lock.json"
 DEFAULT_DATA = REPO_ROOT / "data"
-RELEASE_BUILD_FLAGS = 1 << 1  # SEMANTIC_HOOK
 
 # Release-record file name -> build-input file name (bin2s needs the .bin suffix).
 PAYLOAD_MAP = {
@@ -60,14 +69,6 @@ ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
 # source/ tree hash.
 STAMP_RE = re.compile(
     rb"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\+[0-9a-f]+(?:-dirty)?\+src:([0-9a-f]{8})")
-
-
-def sha256_of(path: pathlib.Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def show(path: pathlib.Path) -> str:
@@ -199,11 +200,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"lock {show(args.lock)}: agent {version} / "
           f"commit {lock.get('commit')} / buildFlags {lock.get('buildFlags')}")
 
-    print("\n[1] release form")
-    report.check(lock.get("dirty") is False, "agent.dirty == false")
-    report.check(lock.get("buildFlags") == RELEASE_BUILD_FLAGS,
-                 f"agent.buildFlags == {RELEASE_BUILD_FLAGS} (semantic hook only)",
-                 f"actual {lock.get('buildFlags')}")
+    print("\n[1] release identity")
+    report.check(isinstance(lock.get("agentVersion"), str) and
+                 bool(lock.get("agentVersion")),
+                 "the lock names an Agent version")
     # The lock pins the key this release's manifest is signed with.  Every shipped app only
     # trusts the key it was built with, so a change here is an identity change and has to be an
     # explicit line in the release diff -- not something that slips through unnoticed.
@@ -239,13 +239,53 @@ def main(argv: list[str] | None = None) -> int:
                  f"{npdm_sha[:16]}… != {lock['npdmSha256'][:16]}…")
     sidecar = json.loads((record_dir / "acnh-agent.version").read_text())
     report.check(sidecar.get("agentVersion") == version, "acnh-agent.version version matches the lock")
-    report.check(sidecar.get("commit") == lock.get("commit"), "acnh-agent.version commit matches the lock")
-    report.check(sidecar.get("dirty") is False and
-                 sidecar.get("buildFlags") == RELEASE_BUILD_FLAGS,
-                 "acnh-agent.version is a release form")
+    if lock.get("commit"):
+        report.check(sidecar.get("commit") == lock.get("commit"),
+                     "acnh-agent.version commit matches the lock")
     manifest = json.loads((record_dir / "manifest.json").read_text())
     report.check(manifest["agent"]["version"] == version, "manifest agent version matches the lock")
-    report.check(manifest["agent"]["commit"] == lock.get("commit"), "manifest commit matches the lock")
+    if lock.get("commit"):
+        report.check(manifest["agent"].get("commit") == lock.get("commit"),
+                     "manifest commit matches the lock")
+
+    release_manifest = None
+    release_signature = None
+    current_release = any(field in lock for field in RELEASE_EVIDENCE_FIELDS)
+    if current_release:
+        release_manifest = record_dir / "release.json"
+        release_signature = record_dir / "release.json.sig"
+        report.check(release_manifest.is_file(),
+                     "the record contains the signed Agent release.json")
+        report.check(release_signature.is_file(),
+                     "the record contains the Agent release.json.sig")
+    else:
+        print("  skip legacy lock has no Agent release.json sidecars")
+
+    public_key_path = args.data / "agent_ed25519_pubkey.bin"
+    if (public_key_path.is_file() and
+            release_manifest is not None and release_manifest.is_file() and
+            release_signature is not None and release_signature.is_file()):
+        try:
+            release = load_json(release_manifest)
+            identity = validate_lock_evidence(
+                lock, record_dir / "acnh-agent.version", record_dir / "subsdk9",
+                release_manifest, release, release_signature,
+                public_key_path.read_bytes(),
+                str(lock.get("game", {}).get("titleId", "")),
+                str(lock.get("game", {}).get("buildId", "")),
+            )
+        except ReleaseEvidenceError as error:
+            report.check(False, "signed Agent release evidence is valid", str(error))
+        else:
+            report.check(True, "signed Agent release evidence is valid")
+            if identity is not None:
+                report.check(
+                    lock.get("agentReleaseTag") == identity["tag"] and
+                    lock.get("agentReleaseManifestSha256") == identity["manifestSha256"] and
+                    lock.get("agentReleaseSignatureSha256") == identity["signatureSha256"] and
+                    lock.get("agentVersionSha256") == identity["versionSha256"] and
+                    lock.get("agentReleaseKeyId") == identity["keyId"],
+                    "lock pins the verified Agent release, version file, signature and key")
     entries = {f["name"]: f for game in manifest["games"] for f in game["files"]}
     for name, entry in entries.items():
         path = record_dir / name
@@ -283,8 +323,9 @@ def main(argv: list[str] | None = None) -> int:
             marker = "/raw/main/"
             report.check(isinstance(version, str) and version == app_version(),
                          "served manager version matches APP_VERSION")
-            report.check(isinstance(url, str) and url.startswith("https://") and marker in url,
-                         "served manager URL is an HTTPS Gitee raw path")
+            report.check(url == STABLE_NRO_URL,
+                         f"served manager URL is the stable {STABLE_NRO_NAME} path",
+                         f"actual {url!r}")
             if marker in url:
                 nro = REPO_ROOT / url.split(marker, 1)[1]
                 inside_repo = False
@@ -300,6 +341,15 @@ def main(argv: list[str] | None = None) -> int:
                                  "served manager size matches the NRO")
                     report.check(str(manager_entry.get("sha256", "")).lower() == sha256_of(nro),
                                  "served manager SHA-256 matches the NRO")
+            versioned_nro = (REPO_ROOT / "packaging" / "nro" /
+                             f"acnh-manager-{app_version()}.nro")
+            stable_nro = REPO_ROOT / "packaging" / "nro" / STABLE_NRO_NAME
+            if report.check(stable_nro.is_file(),
+                            f"stable NRO exists: {show(stable_nro)}"):
+                if report.check(versioned_nro.is_file(),
+                                f"versioned NRO exists: {show(versioned_nro)}"):
+                    report.check(stable_nro.read_bytes() == versioned_nro.read_bytes(),
+                                 "stable NRO is byte-identical to the current versioned NRO")
         else:
             print("  skip no manager self-update object in the served manifest")
     for name, data_name in PAYLOAD_MAP.items():

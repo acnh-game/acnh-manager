@@ -13,9 +13,10 @@ import hashlib
 import json
 import pathlib
 
+from release_paths import STABLE_NRO_URL
+
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_MANIFEST = REPO_ROOT / "agent-manifest.json"
-RAW_ROOT = "https://gitee.com/acnh-game/acnh-manager/raw/main/"
 MAX_NRO_BYTES = 32 * 1024 * 1024
 
 
@@ -44,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
 
     version = args.version or app_version()
     nro = args.nro or (REPO_ROOT / "packaging" / "nro" / f"acnh-manager-{version}.nro")
-    url = args.url or (RAW_ROOT + f"packaging/nro/acnh-manager-{version}.nro")
+    url = args.url or STABLE_NRO_URL
     if not nro.is_file():
         raise SystemExit(f"error: NRO not found: {nro}")
     size = nro.stat().st_size

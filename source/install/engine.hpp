@@ -106,8 +106,7 @@ bool WriteStateFile(FsFileSystem &sd, const InstallState &state, std::string *er
 /* Read a manifest file (the SD dev manifest during M2; the embedded one on the release path).
    found=false means the file is absent, which is not an error. */
 bool ReadManifestFile(FsFileSystem &sd, const std::string &path, std::string_view app_version,
-                      bool require_release_build, manifest::Manifest *out, bool *found,
-                      std::string *error);
+                      manifest::Manifest *out, bool *found, std::string *error);
 
 /* Full install.  dry_run=true verifies and reports only; nothing is written. */
 InstallResult Install(FsFileSystem &sd, const manifest::Manifest &manifest,

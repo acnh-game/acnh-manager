@@ -256,7 +256,7 @@ spike 只读:不写游戏目录,不创建 `state.json`。
 | 模块 | 职责 |
 |---|---|
 | `source/util/json.*` | 极简 JSON 子集解析与输出(对象/数组/字符串含 `\uXXXX` 与代理对/数字/布尔/null),对象保持插入顺序。**通用基础设施**:清单、安装记录、设置文件三处都用它,所以放在 `util/` 而不是清单模块里 |
-| `source/manifest/manifest.*` | 发布清单解析与**严格校验**:schema、`agent.dirty==false`、`agent.buildFlags==` 发布位(仅语义钩子位)、`target` 路径安全、`sha256` 64 位十六进制、`size>0`、`restart` 取值、`app.minVersion`;任一项不符即整体拒绝 |
+| `source/manifest/manifest.*` | 发布清单解析与**安装边界校验**:schema、`target` 路径安全、`sha256` 64 位十六进制、`size>0`、`restart` 取值、`app.minVersion`;Agent 版本、dirty、build flags 仅作为可选展示信息,不构成安装兼容门槛 |
 | `source/install/gate.*` | 门控判定 `Evaluate()`、安装决策 `Plan()`、`state.json` 的序列化/解析 |
 | `source/env/config_ini.*` | `override_config.ini` 与 per-title `config.ini` 的语义解析,产出"启动游戏要不要按键"的人话提示(纯逻辑) |
 | `source/env/cheat_file.*` | 旧金手指冲突的**两半判据**:文件名(`IsLegacyCheatFileName`:主模块号前 8 字节的十六进制 + `.txt`,20 字符,大小写都认)与内容(`ChatCodeCheatEntry`:文件里存在同时读 `main+0x05255A60`(文字输入对象)和 `main+0x5474040`(玩家链)的条目)。文件名形状来自 dmnt 的载入路径,内容判据来自 cheat 本身的关键地址:重命名条目不影响识别,而只带玩家链的条目(里程数那条)不会被误报。解析容忍注释、花括号、CRLF 与开头的 UTF-8 BOM(记事本默认就写 BOM,而 BOM 会让第一行不再被当成条目头、连带丢掉那条代码)。纯逻辑,主机侧有回归用例。**这两个地址是版本绑定的**:重生成 cheat(换游戏版本、改偏移)必须同步改常量与夹具,否则检测会静默不再命中 |
@@ -556,9 +556,9 @@ NRO 编进去,发布链的自检(`tools/verify-release.py`)会挡住清单缺失
   必须与当前发布版一致(把 `packaging/agent/<版本>/` 的三个产物与 `manifest.json` 推到
   `payload/` 与 `dev-manifest.json`),否则一旦内嵌通道缺失,回退安装的是过期 payload。
   允许开发清单时才会被读到。App 用两处文案区分来源("已内置(NRO 自带)" / "开发用清单文件")。
-- 清单校验默认要求"发布形态"(`dirty=false` 且 `buildFlags` 只含语义钩子位);开发构建会被
-  **默认拒绝**并在状态页显示原因。开发期需要使用未导入的清单干跑时,必须在详情页显式打开"允许开发清单",
-  此时 UI 会标注清单来自开发文件 —— 这是有意的:发布门控不接受非发布产物。
+- 网络清单必须先通过 P-256/Ed25519 签名;通过后 Agent 的版本、协议、dirty 和 build flags
+  不作为安装门槛。未来已签名的 Agent 不需要为了元数据变化同步升级 Manager。
+  开发清单没有网络发布签名,因此仍必须由详情页显式打开"允许开发清单",UI 会标注来源。
   这个开关**不持久化**(每次启动回到默认的"拒绝开发清单"):它是调试入口,不该跟着用户走。
 - payload 与清单同源:内嵌清单配内嵌 payload,开发清单配 SD 上的 payload 目录,不会混用。
 - **开发构建的更新检查 URL**:`ACNH_DEV_AIDS=1` 的构建若看到
