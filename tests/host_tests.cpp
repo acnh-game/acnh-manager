@@ -2627,7 +2627,7 @@ void TestForwarderPackage() {
                                           std::istreambuf_iterator<char>());
     CHECK(!bytes.empty());
     CHECK(acnh_manager::util::Sha256Hex(bytes.data(), bytes.size()) ==
-          "ffa3e1c3a56552de6fff57e77fd96c0d4bdaf128dba30906b37919faebee31c9");
+          "11e077ba1ee96df687be89798fe5ab0fb5385fb04719453d020d222916ff9e4b");
 
     install::MemorySource source;
     std::string error;
