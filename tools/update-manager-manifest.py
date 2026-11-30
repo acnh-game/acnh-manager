@@ -13,7 +13,7 @@ import hashlib
 import json
 import pathlib
 
-from release_paths import STABLE_NRO_URL
+from release_paths import nro_url
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_MANIFEST = REPO_ROOT / "agent-manifest.json"
@@ -45,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
 
     version = args.version or app_version()
     nro = args.nro or (REPO_ROOT / "packaging" / "nro" / f"acnh-manager-{version}.nro")
-    url = args.url or STABLE_NRO_URL
+    url = args.url or nro_url(version)
     if not nro.is_file():
         raise SystemExit(f"error: NRO not found: {nro}")
     size = nro.stat().st_size

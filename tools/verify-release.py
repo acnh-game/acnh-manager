@@ -48,7 +48,7 @@ from agent_release import (
     sha256_of,
     validate_lock_evidence,
 )
-from release_paths import STABLE_NRO_NAME, STABLE_NRO_URL
+from release_paths import nro_url
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_LOCK = REPO_ROOT / "packaging" / "agent-lock.json"
@@ -318,13 +318,14 @@ def main(argv: list[str] | None = None) -> int:
         report.check(served_without_manager == manifest,
                      "served manifest agent/game fields equal the release record")
         if manager_entry is not None:
-            version = manager_entry.get("version")
+            manager_version = manager_entry.get("version")
             url = manager_entry.get("url", "")
             marker = "/raw/main/"
-            report.check(isinstance(version, str) and version == app_version(),
+            report.check(isinstance(manager_version, str) and manager_version == app_version(),
                          "served manager version matches APP_VERSION")
-            report.check(url == STABLE_NRO_URL,
-                         f"served manager URL is the stable {STABLE_NRO_NAME} path",
+            expected_url = nro_url(app_version())
+            report.check(url == expected_url,
+                         "served manager URL is this release's versioned NRO path",
                          f"actual {url!r}")
             if marker in url:
                 nro = REPO_ROOT / url.split(marker, 1)[1]
@@ -341,15 +342,6 @@ def main(argv: list[str] | None = None) -> int:
                                  "served manager size matches the NRO")
                     report.check(str(manager_entry.get("sha256", "")).lower() == sha256_of(nro),
                                  "served manager SHA-256 matches the NRO")
-            versioned_nro = (REPO_ROOT / "packaging" / "nro" /
-                             f"acnh-manager-{app_version()}.nro")
-            stable_nro = REPO_ROOT / "packaging" / "nro" / STABLE_NRO_NAME
-            if report.check(stable_nro.is_file(),
-                            f"stable NRO exists: {show(stable_nro)}"):
-                if report.check(versioned_nro.is_file(),
-                                f"versioned NRO exists: {show(versioned_nro)}"):
-                    report.check(stable_nro.read_bytes() == versioned_nro.read_bytes(),
-                                 "stable NRO is byte-identical to the current versioned NRO")
         else:
             print("  skip no manager self-update object in the served manifest")
     for name, data_name in PAYLOAD_MAP.items():

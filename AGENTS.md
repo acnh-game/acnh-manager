@@ -57,10 +57,9 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   - 任意 API:`gitee api /repos/acnh-game/acnh-manager/releases`(带认证;`--search` 能查端点);
   - 发版页:`gitee release create --tag v<版本> -n "..." -b "..."`(**CLI 不能给发行版传附件**,
     所以 NRO 不走发行版资产,见下);
-- **NRO 同时保留版本化归档和稳定入口**:每次发布都写
-  `packaging/nro/acnh-manager-<版本>.nro` 与 `packaging/nro/acnh-manager-last.nro`,两者必须逐字节
-  一致。版本化文件用于审计和永久引用;`last` 是上游商店 `pkgbuild.json` 的固定 update 地址,
-  让上游 PR 尚未更新时玩家仍能下载最新版。不得只更新其中一个。
+- **NRO 使用不可变版本化地址**:每次发布只写 `packaging/nro/acnh-manager-<版本>.nro`。Manager
+  自更新清单和该版本的上游商店 PR 都指向这个文件。商店会在构建时把 NRO 下载并打进自己的包,
+  固定文件名不会让它持续跟随最新版,反而可能让旧 PR 在以后重建时装入另一个版本。
 - 推送与打 tag 直接用 git,但不要依赖不带远端名的默认 `git push`:默认远端只会覆盖一边。
   分支与 tag 都显式按下一段的两远端命令推送。
 - **两个远端,推送必须两边都走**:`origin` 是 Gitee(默认),`github` =
@@ -249,8 +248,8 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   当前发布的记录另含 `release.json` 与 `release.json.sig`),前四个与 `data/` 同源并对外托管
   (玩家侧靠 Gitee raw 直取;仓库根目录还有一份
   `agent-manifest.json` 是它的副本,给 App 的更新检查读);`packaging/agent-lock.json` 是发布锁。
-  `packaging/nro/`:每次发布写 `acnh-manager-<版本>.nro` 和稳定别名
-  `acnh-manager-last.nro`;Manager 更新对象与上游商店都使用 `last`。
+  `packaging/nro/`:每次发布写不可变的 `acnh-manager-<版本>.nro`;Manager 更新对象与对应版本的
+  上游商店 PR 都使用它的 raw URL。
 - `tools/`:开发与真机迭代工具(见 `docs/tools-guide.md`)。
 - `tests/`:主机侧单元测试(`make -C tests`);`packaging/`:商店打包输入与 `pkgbuild.json`;
   `docs/device-acceptance.md`:真机验收记录。

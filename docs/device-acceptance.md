@@ -351,7 +351,7 @@ install: ok=1 files=3                                 ← 一键更新:三个文
 **对外地址(迁移后)**:四个地址共用一个 raw 前缀
 `https://gitee.com/acnh-game/acnh-manager/raw/main/` —— agent 三件套、`agent-manifest.json`、
 `agent-manifest.json.sig`、以及 App 自身的
-稳定下载 `packaging/nro/acnh-manager-last.nro`(版本化 NRO 仍保留作归档,见
+版本化下载 `packaging/nro/acnh-manager-<版本>.nro`(见
 `docs/release-process.md` 第 6 节)。
 Gitee CLI **不能给发行版传附件**,所以 NRO 不走发行版资产,改为仓库内文件 + raw 直链;
 `gitee release create` 只用来建给人看的发行版页面。

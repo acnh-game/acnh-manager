@@ -10,7 +10,7 @@ import pathlib
 import urllib.error
 import urllib.request
 
-from release_paths import RAW_ROOT, STABLE_NRO_URL
+from release_paths import RAW_ROOT, nro_url
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -86,12 +86,13 @@ def main(argv: list[str] | None = None) -> int:
     expected_hash = sha256_of(local_nro.read_bytes())
     expected_size = local_nro.stat().st_size
     lock = json.loads((REPO_ROOT / "packaging" / "agent-lock.json").read_text())
+    release_url = nro_url(version)
 
     print("\n[gitee]")
     try:
-        stable = fetch(STABLE_NRO_URL, MAX_NRO)
-        report.check(sha256_of(stable) == expected_hash,
-                     "stable NRO matches the versioned release")
+        release = fetch(release_url, MAX_NRO)
+        report.check(sha256_of(release) == expected_hash,
+                     "versioned NRO matches the local release")
         manifest = fetch_json(RAW_ROOT + "agent-manifest.json")
         remote_agent = object_field(manifest, "agent")
         report.check(remote_agent.get("version") == lock.get("agentVersion"),
@@ -106,8 +107,8 @@ def main(argv: list[str] | None = None) -> int:
             report.check(manager.get("version") == version,
                          "manifest manager version matches APP_VERSION",
                          f"remote={manager.get('version')} local={version}")
-            report.check(manager.get("url") == STABLE_NRO_URL,
-                         "manifest uses the stable NRO URL")
+            report.check(manager.get("url") == release_url,
+                         "manifest uses this release's versioned NRO URL")
             report.check(manager.get("size") == expected_size,
                          "manifest manager size matches")
             report.check(str(manager.get("sha256", "")).lower() == expected_hash,

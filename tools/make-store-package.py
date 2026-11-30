@@ -22,7 +22,7 @@ import pathlib
 import time
 import zipfile
 
-from release_paths import STABLE_NRO_URL
+from release_paths import nro_url
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_NRO = REPO_ROOT / "acnh-manager.nro"
@@ -150,10 +150,10 @@ def main(argv: list[str] | None = None) -> int:
         generated.write_bytes(source.read_bytes())
         generated_screens.append(generated)
 
-    # The upstream store keeps one pkgbuild entry across versions.  Its update asset therefore
-    # points at the stable name; tools/release.sh keeps that file byte-identical to the current
-    # versioned archive while retaining the archive for permanent references.
-    release_url = STABLE_NRO_URL
+    # The store downloads this asset when it builds its own package.  Keep the source pinned to
+    # this pkgbuild version: a stable filename would let a later release change what an old PR
+    # or a rebuilt store package contains under the same declared version.
+    release_url = nro_url(version)
     pkgbuild = {
         "package": name,
         "info": {

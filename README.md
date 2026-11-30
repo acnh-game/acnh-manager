@@ -84,7 +84,7 @@ Switch 上的自制应用(NRO):**通用游戏安装器 + 动森 Game Agent 管�
 1. **官方 Homebrew App Store**:在相册里打开 Sphaira 等商店客户端,搜索 `ACNH-Manager`。
    商店收录版本可能落后于本文描述的 2.4.0;升级 PR 需在版本发布后单独提交(见下方发布文档);
 2. **直接下载发布 NRO**:发布版本入库并推送后,地址为
-   `https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/nro/acnh-manager-last.nro`;
+   `https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/nro/acnh-manager-<版本>.nro`;
    放进 `switch/ACNH-Manager/`,从相册打开。源码用户也可先运行 `./tools/build.sh`;
 3. 首页按 `＋` 进入「游戏安装/更新」,选一种来源;
 4. 手机上传:进入「上传安装」后扫码打开页面、选择文件。**请让页面保持在前台**——锁屏或切到后台

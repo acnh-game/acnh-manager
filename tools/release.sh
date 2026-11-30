@@ -265,10 +265,8 @@ step "6/9 publish the NRO into packaging/nro/ (served by Gitee raw; the store li
 if [ "${skip_nro}" -eq 0 ]; then
     mkdir -p "${repo_dir}/packaging/nro"
     cp "${repo_dir}/acnh-manager.nro" "${repo_dir}/packaging/nro/acnh-manager-${app_version}.nro"
-    cp "${repo_dir}/acnh-manager.nro" "${repo_dir}/packaging/nro/acnh-manager-last.nro"
     echo "  packaging/nro/acnh-manager-${app_version}.nro <- acnh-manager.nro"
-    echo "  packaging/nro/acnh-manager-last.nro    <- acnh-manager.nro (stable store URL)"
-    echo "  commit both: the versioned file is the archive; last always tracks the newest build"
+    echo "  commit it: this immutable URL is used by the signed manifest and this version's store PR"
     python3 "${repo_dir}/tools/update-manager-manifest.py" \
         --version "${app_version}" \
         --nro "${repo_dir}/packaging/nro/acnh-manager-${app_version}.nro"

@@ -22,7 +22,7 @@
 | 3 | 发布门控 + 导入 | 验证 Agent `release.json.sig`,并交叉核对版本、协议、ABI、构建标志、NSO 哈希、游戏 profile/title/build;见第 2 节 |
 | 4 | 用固定容器从 hbl 源码编译 loader 并生成 forwarder NSP | 仓库不保存编译后的 loader 二进制;源码与产物哈希进入 provenance |
 | 5 | 构建 NRO(`data/` 经 bin2s 进 `.rodata`) | 与普通构建同一条命令 |
-| 6 | 同时写 `packaging/nro/acnh-manager-<APP_VERSION>.nro` 与稳定的 `acnh-manager-last.nro`,并把版本/大小/SHA-256 写入根清单 `manager` 对象 | 版本化文件用于归档；`last` 是商店 `pkgbuild.json` 和更新中心的固定地址。每次发布两者必须逐字节一致 |
+| 6 | 写不可变的 `packaging/nro/acnh-manager-<APP_VERSION>.nro`,并把版本/大小/SHA-256 与该版本 URL 写入根清单 `manager` 对象 | 文件是审计归档、Manager 自更新目标和商店 PR 的 update 来源;同名文件不得被后续版本覆盖 |
 | 7 | **给根目录的 `agent-manifest.json` 双签**(`tools/sign-manifest.py`) | 同时生成旧 P-256 `.sig` 和 Ed25519 `.ed25519.sig`;漏任一份 = 一类客户端把清单当垃圾丢掉。P-256 路径用 `--key` / `ACNH_MANAGER_SIGNING_KEY`,Ed25519 路径用 `--ed25519-key` / `ACNH_SIGNING_KEY`,缺任一把都直接拒绝 |
 | 8 | 自检 `tools/verify-release.py` | 见第 3 节;自检同时验签,抓"清单改了没重签" |
 | 9 | 打商店包 | `tools/make-store-package.py` |
@@ -68,7 +68,7 @@ agent 仓库已有开发提交、但这些提交尚未形成新的正式发布�
 
 1. 提交这一轮的产物:内嵌清单/payload、forwarder 的 `data/forwarder_nsp.bin` 与
    `data/forwarder_nsp_meta.bin`、`packaging/agent/<版本>/`、`packaging/agent-lock.json`、
-   `packaging/nro/acnh-manager-<版本>.nro`、`packaging/nro/acnh-manager-last.nro`、
+   `packaging/nro/acnh-manager-<版本>.nro`、
    带 `manager` 对象的 `agent-manifest.json`、
    `agent-manifest.json.sig` 与 `agent-manifest.json.ed25519.sig`;
 2. 分支与 tag 都要同时推到两个远端:
@@ -103,7 +103,7 @@ Gitee push 仍不等于全渠道发布完成。指南站部署到 `sh1` 后必�
 python3 tools/check-distribution.py
 ```
 
-它核对本地版本化 NRO、Gitee 稳定 NRO 与 Manager 清单、SH1 指南站 NRO 和
+它核对本地版本化 NRO、Gitee 同版本 NRO 与 Manager 清单、SH1 指南站 NRO 和
 `agent-files.json`。官方商店版本单独打印为 current/PENDING；只有显式传入
 `--require-store` 才把商店落后视为失败。只有本命令对自有渠道返回成功后，才能报告
 ”全渠道发布完成“。`tools/release.sh` 本身只负责构建和 Gitee 资产，结束时不会再声称整次
@@ -205,7 +205,7 @@ python3 tools/make-store-package.py       # 产出 build/scratch/store/
 
 | 路径 | 用途 |
 |---|---|
-| `packages/acnh-manager/pkgbuild.json` | 提交给官方数据仓库 `fortheusers/switch-hbas-repo` 的元数据；update 资产长期指向稳定的 `acnh-manager-last.nro` |
+| `packages/acnh-manager/pkgbuild.json` | 提交给官方数据仓库 `fortheusers/switch-hbas-repo` 的元数据；update 资产指向与条目版本相同的 `acnh-manager-<版本>.nro` |
 | `packages/acnh-manager/icon.png`、`screen.png` | 商店图标与横幅 |
 | `zips/acnh-manager.zip` | 包内容(`switch/ACNH-Manager/acnh-manager.nro` + `manifest.install` + `info.json`) |
 | `repo.json` | **本地测试仓库**:与官方 CDN 同布局,可作为 Sphaira 自定义商店源验证"搜索→安装→更新→卸载" |
@@ -215,8 +215,8 @@ python3 tools/make-store-package.py       # 产出 build/scratch/store/
 1. 项目托管在 Gitee `acnh-game/acnh-manager`(公开),GitHub 为同步镜像:打 tag `v<版本>` 后
    同时推到 `origin` 与 `github`,可选地用
    `gitee release create --tag v<版本> -n "ACNH-Manager <版本>" -b "<说明>"` 建一个给人看的发行版页面;
-   **下载不走发行版资产**(Gitee CLI 传不了附件),`pkgbuild.json` 的 update 资产指向仓库里的
-   稳定 `packaging/nro/acnh-manager-last.nro` 的 raw 地址;
+   **下载不走发行版资产**(Gitee CLI 传不了附件),`pkgbuild.json` 的 update 资产指向仓库里与
+   该 PR 版本相同的 `packaging/nro/acnh-manager-<版本>.nro` raw 地址;
 2. 向 `fortheusers/switch-hbas-repo` 提 PR:新增 `packages/acnh-manager/{pkgbuild.json,icon.png,screen.png}`;
 3. PR 阶段 CI 会构建出一个预览仓库并评论在 PR 里,先按评论自查;
 4. 合并到 main 后 CI(spinarak)重建并部署到 `switch.cdn.fortheusers.org`,当天生效;
@@ -245,10 +245,7 @@ https://gitee.com/acnh-game/acnh-manager/raw/main/
 …/raw/main/agent-manifest.json.sig
 # 过渡版优先读取的 Ed25519 清单签名
 …/raw/main/agent-manifest.json.ed25519.sig
-# App 当前的稳定下载(商店 update 资产与更新中心)
-…/raw/main/packaging/nro/acnh-manager-last.nro
-
-# 每次发布的不可变归档
+# 当前版本清单里的 Manager 自更新目标，以及该版本商店 PR 的 update 资产
 …/raw/main/packaging/nro/acnh-manager-<appVersion>.nro
 ```
 
@@ -277,10 +274,10 @@ raw 请求会 302 到 `raw.giteeusercontent.com` 的带签名地址(2026-09-20 �
   size/sha256 逐个校验后才落盘;
 - raw 端点只认**公开仓库 + 已推送的提交**:改完这两个文件必须提交并 push,线上地址才会更新
   (这是"忘了推"最常见的坑,验收时先核对 raw 地址能取到东西);
-- 商店 update 资产固定取稳定的 `acnh-manager-last.nro`;版本化
-  `packaging/nro/acnh-manager-<appVersion>.nro` 永远保留作审计与回滚。发布链第 6 步一次写两份，
-  并在自检中要求逐字节相同
-  (`docs/store-listing.md` 上架清单有步骤);
+- Manager 自更新清单和商店 update 资产都取
+  `packaging/nro/acnh-manager-<appVersion>.nro`。固定的 `agent-manifest.json` 是“最新版本索引”，
+  它指向不可变的版本化 NRO；商店在构建时把 update 资产打进自己的包，因此每个商店 PR 必须引用
+  与条目版本相同的文件 (`docs/store-listing.md` 上架清单有步骤);
 - 人类看的发布页用 `gitee release create --tag v<appVersion> -n "ACNH-Manager <appVersion>"
   -b "<说明 + 上面的 raw 下载地址>"` 建(tag 先同时推到 `origin` 与 `github`);**Gitee CLI
   不能给发行版传附件**,所以下载永远走 raw 地址,发行版页面只是给人和搜索引擎看的入口。
@@ -297,7 +294,7 @@ raw 请求会 302 到 `raw.giteeusercontent.com` 的带签名地址(2026-09-20 �
 - **发布端的连通性**:托管方的可达性会变(历史上换过一次,当时那家在作者网络上整条链路超时),
   所以每次换托管方或发版都要先核对 raw 地址能匿名取到东西,再谈 App 侧;App 侧对失败的处理是
   如实报错并静默退回内置版本,真机是否稳定以 `docs/device-acceptance.md` 的验收记录为准;
-- **商店收录**:2.4.0 已完成 Manager 源码、forwarder、稳定 NRO 与发布产物验证，使用现有商店升级 PR
-  #1080 更新；2.2.2 起沿用的同一条升级 PR #1080
-  已提交,upstream CI 已通过。1.0.1 的初始收录 PR #852 与 2.2.1 的升级 PR #975 已合并。这里记录
-  的是发布动作状态,不是代码功能缺口。
+- **商店收录**:2.4.0 已完成 Manager 源码、forwarder、版本化 NRO 与发布产物验证；升级 PR
+  #1080 的 update 资产已指向 `acnh-manager-2.4.0.nro`，upstream CI 已通过且 PR 当前可合并。
+  1.0.1 的初始收录 PR #852 与 2.2.1 的升级 PR #975 已合并。这里记录的是发布动作状态,
+  不是代码功能缺口。

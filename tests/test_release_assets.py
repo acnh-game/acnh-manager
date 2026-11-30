@@ -6,7 +6,7 @@ import pathlib
 import tempfile
 import unittest
 
-from release_paths import STABLE_NRO_NAME, STABLE_NRO_URL
+from release_paths import nro_name, nro_url
 
 
 REPO = pathlib.Path(__file__).parents[1]
@@ -21,7 +21,7 @@ def load_tool(name: str, filename: str):
 
 
 class ReleaseAssetTests(unittest.TestCase):
-    def test_store_pkgbuild_uses_stable_nro_url(self):
+    def test_store_pkgbuild_uses_versioned_nro_url(self):
         tool = load_tool("manager_make_store", "make-store-package.py")
         with tempfile.TemporaryDirectory() as temporary_dir:
             root = pathlib.Path(temporary_dir)
@@ -39,12 +39,12 @@ class ReleaseAssetTests(unittest.TestCase):
                 (output / "packages" / "acnh-manager" / "pkgbuild.json").read_text())
             update = next(asset for asset in pkgbuild["assets"]
                           if asset["type"] == "update")
-            self.assertEqual(update["url"], STABLE_NRO_URL)
-            self.assertTrue(update["url"].endswith("/" + STABLE_NRO_NAME))
+            self.assertEqual(update["url"], nro_url("2.4.0"))
+            self.assertTrue(update["url"].endswith("/" + nro_name("2.4.0")))
             self.assertEqual(
                 pkgbuild["info"]["binary"], "/switch/ACNH-Manager/acnh-manager.nro")
 
-    def test_manager_manifest_defaults_to_stable_nro_url(self):
+    def test_manager_manifest_defaults_to_versioned_nro_url(self):
         tool = load_tool("manager_update_manifest", "update-manager-manifest.py")
         with tempfile.TemporaryDirectory() as temporary_dir:
             root = pathlib.Path(temporary_dir)
@@ -60,7 +60,7 @@ class ReleaseAssetTests(unittest.TestCase):
                 ])
             self.assertEqual(result, 0)
             value = json.loads(manifest.read_text())
-            self.assertEqual(value["manager"]["url"], STABLE_NRO_URL)
+            self.assertEqual(value["manager"]["url"], nro_url("2.4.0"))
 
 
 if __name__ == "__main__":
