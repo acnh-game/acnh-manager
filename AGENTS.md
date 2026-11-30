@@ -128,6 +128,9 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   `agent-manifest.json.ed25519.sig`(Ed25519)。私钥都在 `~/.switch/`、600、不入库、要备份；
   公钥 `data/agent_pubkey.bin` 与 `data/agent_ed25519_pubkey.bin` 入库并编进 NRO。漏签、
   换钥或两边公钥不配套的后果见 `docs/architecture.md` 第 9.2 节。
+- **Gitee push 不等于全渠道发布完成**：Manager 发布后还要把兜底文件同步到指南仓库、构建并
+  部署到 `sh1`，最后运行 `tools/check-distribution.py`。只有自有渠道检查通过后才能宣布发布完成；
+  官方商店 PR 落后只标为 PENDING，不能把 Gitee/指南站也误报为已完成。
 - **只发布 Manager 必须走两阶段标准流程**：先运行 `tools/release.sh --prepare-forwarder`，
   提交 `data/forwarder_nsp.bin` 与 `data/forwarder_nsp_meta.bin`；再从干净树运行
   `tools/release.sh --manager-only`。后者从 `packaging/agent-lock.json` 复用已发布 agent，

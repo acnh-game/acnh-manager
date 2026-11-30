@@ -97,6 +97,18 @@ agent 仓库已有开发提交、但这些提交尚未形成新的正式发布�
 **没 push 就等于没发布**:App 读的是 Gitee raw 上已推送的内容,清单与签名留在本地时线上表现为
 "检查失败: 清单签名校验失败 / 清单不可用"。
 
+Gitee push 仍不等于全渠道发布完成。指南站部署到 `sh1` 后必须运行：
+
+```bash
+python3 tools/check-distribution.py
+```
+
+它核对本地版本化 NRO、Gitee 稳定 NRO 与 Manager 清单、SH1 指南站 NRO 和
+`agent-files.json`。官方商店版本单独打印为 current/PENDING；只有显式传入
+`--require-store` 才把商店落后视为失败。只有本命令对自有渠道返回成功后，才能报告
+”全渠道发布完成“。`tools/release.sh` 本身只负责构建和 Gitee 资产，结束时不会再声称整次
+发布已经完成。
+
 ## 2. 门控与导入(第 3 步的细节)
 
 ```bash

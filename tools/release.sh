@@ -296,4 +296,7 @@ else
 fi
 
 echo
-echo "release chain done: agent $(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["agentVersion"])' "${repo_dir}/packaging/agent-lock.json")"
+echo "Manager build and Gitee assets are ready."
+echo "The release is not complete until the guide/SH1 channel is synced."
+echo "After committing and deploying the guide, run:"
+echo "  python3 tools/check-distribution.py"
