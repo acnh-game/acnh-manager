@@ -96,8 +96,10 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
 - **触摸判定必须用"按下期间的最后坐标"**:`hidGetTouchScreenStates` 在松手那一帧没有坐标
   (count=0),拿它做拖拽判定会让每次点击都变成"滑动"而静默失效。规则只能在
   `source/ui/action.hpp` 的 `TapTracker` 里改,并由 `tests/host_tests.cpp` 固住。
-- **首页焦点方向固定**：方向键 `上` / `右` 移到上一项，`下` / `左` 移到下一项；左摇杆按主轴
-  方向使用同一映射。规则在 `source/ui/home_state.hpp`，由主机测试覆盖，输入层不得另写一套。
+- **首页焦点跟随三层布局**：`上` / `下` 只在主按钮、检查/卸载行、快捷方式行之间移动；
+  `左` / `右` 只在该行的按钮之间移动，到边缘不环绕，禁用项不进入。直接复用
+  `ui/action.hpp` 的空间移动规则和按钮矩形，规则在 `source/ui/home_state.hpp`，由主机测试覆盖，
+  输入层不得另写一套线性循环。
 - **安装前只检查目标游戏是否运行**：解析 CNMT 后按 `ApplicationIdOf` 归一到本体 title id，再查
   `pmdmntGetProcessId`。禁止改回 `pmdmntGetApplicationProcessId` 的“任意应用”判断：HOME 快捷方式
   会让 ACNH-Manager 自己成为 Application，而安装游戏 B 时游戏 A 在后台也不应冲突。

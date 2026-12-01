@@ -29,8 +29,8 @@ struct Action {
     Rect rect{};
     bool enabled{true};
     /* Generic spatial focus skips controls that already have a dedicated key (A/X/Y/L/R/B).
-       The home screen uses its own linear focus mode instead, because its wide and half-width
-       buttons do not form a clean spatial grid. */
+       The home screen marks only its install/check/uninstall/shortcut buttons focusable and uses
+       their rectangles for its stricter row-by-row navigation. */
     bool focusable{false};
 };
 

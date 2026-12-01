@@ -1612,9 +1612,9 @@ void App::HandleStick(const PadState &pad) {
         move = HomeDirectionFromStick(stick.x, stick.y, kDeadZone);
     } else if (m_page == Page::GameInstall && m_install_screen == InstallScreen::Files) {
         if (stick.y > kDeadZone) {
-            move = HomeMoveDirection::Previous;
+            move = HomeMoveDirection::Up;
         } else if (stick.y < -kDeadZone) {
-            move = HomeMoveDirection::Next;
+            move = HomeMoveDirection::Down;
         }
     }
     if (move == HomeMoveDirection::None) {
@@ -1626,11 +1626,18 @@ void App::HandleStick(const PadState &pad) {
         return;
     }
     if (m_page == Page::GameInstall && m_install_screen == InstallScreen::Files) {
-        m_file_list.MoveFocus(move == HomeMoveDirection::Previous ? -1 : +1);
+        if (move == HomeMoveDirection::Up || move == HomeMoveDirection::Down) {
+            m_file_list.MoveFocus(move == HomeMoveDirection::Up ? -1 : +1);
+        }
     } else if (m_page == Page::Home) {
-        MoveHomeFocus(move == HomeMoveDirection::Previous ? -1 : +1);
+        MoveHomeFocus(move);
     } else if (m_page == Page::UpdateCenter) {
-        MoveUpdateCenterFocus(move == HomeMoveDirection::Previous ? -1 : +1);
+        if (move == HomeMoveDirection::Up || move == HomeMoveDirection::Left) {
+            MoveUpdateCenterFocus(-1);
+        } else if (move == HomeMoveDirection::Down ||
+                   move == HomeMoveDirection::Right) {
+            MoveUpdateCenterFocus(+1);
+        }
     } else {
         return;
     }
@@ -1720,10 +1727,8 @@ void App::HandleKeys(u32 down) {
         const HomeMoveDirection move = HomeDirectionFromButtons(
             (down & HidNpadButton_Up) != 0, (down & HidNpadButton_Right) != 0,
             (down & HidNpadButton_Down) != 0, (down & HidNpadButton_Left) != 0);
-        if (move == HomeMoveDirection::Previous) {
-            MoveHomeFocus(-1);
-        } else if (move == HomeMoveDirection::Next) {
-            MoveHomeFocus(+1);
+        if (move != HomeMoveDirection::None) {
+            MoveHomeFocus(move);
         } else if ((down & HidNpadButton_A) != 0) {
             if (m_focus >= 0) {
                 ActivateAction(m_focus);
@@ -1733,14 +1738,14 @@ void App::HandleKeys(u32 down) {
     }
     switch (m_page) {
         case Page::UpdateCenter: {
-            HomeMoveDirection move = HomeMoveDirection::None;
+            int direction = 0;
             if ((down & HidNpadButton_Up) != 0 || (down & HidNpadButton_Left) != 0) {
-                move = HomeMoveDirection::Previous;
+                direction = -1;
             } else if ((down & HidNpadButton_Down) != 0 || (down & HidNpadButton_Right) != 0) {
-                move = HomeMoveDirection::Next;
+                direction = +1;
             }
-            if (move != HomeMoveDirection::None) {
-                MoveUpdateCenterFocus(move == HomeMoveDirection::Next ? +1 : -1);
+            if (direction != 0) {
+                MoveUpdateCenterFocus(direction);
             } else if ((down & HidNpadButton_A) != 0) {
                 if (m_focus >= 0) {
                     ActivateAction(m_focus);
@@ -2855,26 +2860,26 @@ void App::BuildHomeActions(int width, int height) {
     m_actions.clear();
     m_actions.push_back(
         {kActionPrimary, Rect{kHomeMargin, primary_y, inner, kHomeButtonHeight},
-         primary_enabled});
+         primary_enabled, true});
     /* Without the uninstall button there is nothing to pair with, and a half-width button next
        to empty space reads as a missing control, so the check button takes the full row. */
     const int check_width = installed ? half : inner;
     m_actions.push_back({kActionCheckUpdate,
                          Rect{kHomeMargin, secondary_y, check_width,
                               kHomeSecondaryHeight},
-                         true});
+                         true, true});
     if (installed) {
         m_actions.push_back({kActionUninstall,
                              Rect{kHomeMargin + half + kHomeGap, secondary_y, half,
                                   kHomeSecondaryHeight},
-                             true});
+                             true, true});
     }
     m_actions.push_back({kActionForwarder,
                          Rect{kHomeMargin, forwarder_y, inner, kHomeForwarderHeight},
-                         !forwarder_action_blocked});
+                         !forwarder_action_blocked, true});
 }
 
-void App::MoveHomeFocus(int direction) {
+void App::MoveHomeFocus(HomeMoveDirection direction) {
     if (m_page != Page::Home) {
         return;
     }
@@ -2889,7 +2894,7 @@ void App::MoveHomeFocus(int direction) {
         return;
     }
     const int next =
-        acnh_manager::ui::MoveHomeFocus(focus_actions, m_focus, direction, kActionPrimary);
+        acnh_manager::ui::MoveHomeFocus(focus_actions, m_focus, direction);
     if (next >= 0) {
         m_focus = next;
     }

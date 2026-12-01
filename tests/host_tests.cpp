@@ -2931,52 +2931,63 @@ void TestHomeState() {
     CHECK(ForwarderActionBlocked(false, true));
     CHECK(ForwarderActionBlocked(true, true));
 
-    /* Home opens with focus on the primary button and then uses a linear visual cycle rather than
-       the spatial walk used by ordinary pages. */
+    /* Home opens on the primary button.  Its geometry is authoritative: Up/Down move between the
+       three rows and Left/Right move only inside the two-button middle row. */
     const std::vector<Action> home_focus = {
-        {0, Rect{40, 260, 1200, 144}, true},
-        {1, Rect{40, 440, 590, 110}, true},
-        {2, Rect{650, 440, 590, 110}, true},
-        {30, Rect{40, 590, 1200, 110}, true},
+        {0, Rect{40, 260, 1200, 144}, true, true},
+        {1, Rect{40, 440, 590, 110}, true, true},
+        {2, Rect{650, 440, 590, 110}, true, true},
+        {30, Rect{40, 590, 1200, 110}, true, true},
     };
     CHECK(DefaultHomeFocus(home_focus, 0) == 0);
-    CHECK(MoveHomeFocus(home_focus, 0, +1, 0) == 1);
-    CHECK(MoveHomeFocus(home_focus, 0, -1, 0) == 30);
-    CHECK(MoveHomeFocus(home_focus, 1, +1, 0) == 2);
-    CHECK(MoveHomeFocus(home_focus, 30, +1, 0) == 0);
-    CHECK(MoveHomeFocus(home_focus, 2, -1, 0) == 1);
+    CHECK(MoveHomeFocus(home_focus, 0, HomeMoveDirection::Down) == 1);
+    CHECK(MoveHomeFocus(home_focus, 0, HomeMoveDirection::Up) == 0);
+    CHECK(MoveHomeFocus(home_focus, 1, HomeMoveDirection::Right) == 2);
+    CHECK(MoveHomeFocus(home_focus, 2, HomeMoveDirection::Left) == 1);
+    CHECK(MoveHomeFocus(home_focus, 1, HomeMoveDirection::Left) == 1);
+    CHECK(MoveHomeFocus(home_focus, 2, HomeMoveDirection::Right) == 2);
+    CHECK(MoveHomeFocus(home_focus, 1, HomeMoveDirection::Down) == 30);
+    CHECK(MoveHomeFocus(home_focus, 2, HomeMoveDirection::Down) == 30);
+    CHECK(MoveHomeFocus(home_focus, 30, HomeMoveDirection::Up) == 1);
+    CHECK(MoveHomeFocus(home_focus, 30, HomeMoveDirection::Down) == 30);
+    CHECK(MoveHomeFocus(home_focus, 1, HomeMoveDirection::Up) == 0);
+    CHECK(MoveHomeFocus(home_focus, 2, HomeMoveDirection::Up) == 0);
+    CHECK(MoveHomeFocus(home_focus, 0, HomeMoveDirection::Left) == 0);
+    CHECK(MoveHomeFocus(home_focus, 0, HomeMoveDirection::Right) == 0);
 
     /* Missing and disabled controls never become focus stops. */
     std::vector<Action> without_uninstall = {home_focus[0], home_focus[1], home_focus[3]};
-    CHECK(MoveHomeFocus(without_uninstall, 1, +1, 0) == 30);
-    CHECK(MoveHomeFocus(without_uninstall, 30, -1, 0) == 1);
+    without_uninstall[1].rect.w = 1200;
+    CHECK(MoveHomeFocus(without_uninstall, 0, HomeMoveDirection::Down) == 1);
+    CHECK(MoveHomeFocus(without_uninstall, 1, HomeMoveDirection::Down) == 30);
+    CHECK(MoveHomeFocus(without_uninstall, 30, HomeMoveDirection::Up) == 1);
 
     std::vector<Action> blocked_forwarder = home_focus;
     blocked_forwarder[3].enabled = false;
-    CHECK(MoveHomeFocus(blocked_forwarder, 0, -1, 0) == 2);
-    CHECK(MoveHomeFocus(blocked_forwarder, 2, +1, 0) == 0);
+    CHECK(MoveHomeFocus(blocked_forwarder, 1, HomeMoveDirection::Down) == 1);
+    CHECK(MoveHomeFocus(blocked_forwarder, 2, HomeMoveDirection::Down) == 2);
 
     std::vector<Action> disabled_primary = home_focus;
     disabled_primary[0].enabled = false;
     CHECK(DefaultHomeFocus(disabled_primary, 0) == 1);
-    CHECK(MoveHomeFocus(disabled_primary, 30, +1, 0) == 1);
-    CHECK(MoveHomeFocus(disabled_primary, 1, -1, 0) == 30);
+    CHECK(MoveHomeFocus(disabled_primary, 1, HomeMoveDirection::Up) == 1);
+    CHECK(MoveHomeFocus(disabled_primary, 30, HomeMoveDirection::Up) == 1);
 
-    /* Home treats Up/Right as one direction and Down/Left as the other.  The left stick follows
-       the same mapping, using its dominant axis so diagonal pushes remain deterministic. */
-    CHECK(HomeDirectionFromButtons(true, false, false, false) == HomeMoveDirection::Previous);
-    CHECK(HomeDirectionFromButtons(false, true, false, false) == HomeMoveDirection::Previous);
-    CHECK(HomeDirectionFromButtons(false, false, true, false) == HomeMoveDirection::Next);
-    CHECK(HomeDirectionFromButtons(false, false, false, true) == HomeMoveDirection::Next);
+    /* D-pad and stick expose four cardinal directions; the left stick uses its dominant axis so
+       diagonal pushes remain deterministic. */
+    CHECK(HomeDirectionFromButtons(true, false, false, false) == HomeMoveDirection::Up);
+    CHECK(HomeDirectionFromButtons(false, true, false, false) == HomeMoveDirection::Right);
+    CHECK(HomeDirectionFromButtons(false, false, true, false) == HomeMoveDirection::Down);
+    CHECK(HomeDirectionFromButtons(false, false, false, true) == HomeMoveDirection::Left);
     CHECK(HomeDirectionFromButtons(false, false, false, false) == HomeMoveDirection::None);
 
-    CHECK(HomeDirectionFromStick(0, 20000, 14000) == HomeMoveDirection::Previous);
-    CHECK(HomeDirectionFromStick(20000, 0, 14000) == HomeMoveDirection::Previous);
-    CHECK(HomeDirectionFromStick(0, -20000, 14000) == HomeMoveDirection::Next);
-    CHECK(HomeDirectionFromStick(-20000, 0, 14000) == HomeMoveDirection::Next);
+    CHECK(HomeDirectionFromStick(0, 20000, 14000) == HomeMoveDirection::Up);
+    CHECK(HomeDirectionFromStick(20000, 0, 14000) == HomeMoveDirection::Right);
+    CHECK(HomeDirectionFromStick(0, -20000, 14000) == HomeMoveDirection::Down);
+    CHECK(HomeDirectionFromStick(-20000, 0, 14000) == HomeMoveDirection::Left);
     CHECK(HomeDirectionFromStick(1000, -1000, 14000) == HomeMoveDirection::None);
-    CHECK(HomeDirectionFromStick(15000, 20000, 14000) == HomeMoveDirection::Previous);
-    CHECK(HomeDirectionFromStick(20000, -15000, 14000) == HomeMoveDirection::Previous);
+    CHECK(HomeDirectionFromStick(15000, 20000, 14000) == HomeMoveDirection::Up);
+    CHECK(HomeDirectionFromStick(20000, -15000, 14000) == HomeMoveDirection::Right);
 }
 
 void TestUpdateRestartDecision() {

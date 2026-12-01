@@ -70,91 +70,125 @@ inline bool ForwarderActionBlocked(bool application_mode, bool shortcut_process_
     return application_mode || shortcut_process_running;
 }
 
-/* Home always has one focused button.  Its controls are a wide primary button, an optional pair
-   in one row, then a wide shortcut button; spatial movement cannot visit both members of that
-   pair reliably, so Up/Down cycle the vector's visual order instead. */
-inline int MoveHomeFocus(const std::vector<Action> &actions, int current, int direction,
-                         int anchor_id) {
-    if (actions.empty() || direction == 0) {
-        return -1;
+enum class HomeMoveDirection { None, Up, Down, Left, Right };
+
+/* Home is laid out as rows: primary / optional pair / shortcut.  Up and Down move only to the
+   adjacent row; Left and Right move only within the current row.  The button rectangles are the
+   single source of truth, and movement never wraps. */
+inline int MoveHomeFocus(const std::vector<Action> &actions, int current,
+                         HomeMoveDirection direction) {
+    if (direction == HomeMoveDirection::None) {
+        return current;
     }
-    int start = -1;
-    if (current >= 0) {
-        for (std::size_t i = 0; i < actions.size(); ++i) {
-            if (actions[i].id == current) {
-                start = static_cast<int>(i);
-                break;
+    const Action *from = nullptr;
+    for (const Action &action : actions) {
+        if (action.id == current) {
+            from = &action;
+            break;
+        }
+    }
+    if (from == nullptr) {
+        return FirstEnabled(actions);
+    }
+    const int from_x = from->rect.x + from->rect.w / 2;
+
+    if (direction == HomeMoveDirection::Up || direction == HomeMoveDirection::Down) {
+        const int step = direction == HomeMoveDirection::Up ? -1 : +1;
+        int target_y = 0;
+        bool have_row = false;
+        for (const Action &action : actions) {
+            if (!action.enabled || !action.focusable || action.rect.y == from->rect.y) {
+                continue;
+            }
+            const int delta = action.rect.y - from->rect.y;
+            if (delta * step <= 0) {
+                continue;
+            }
+            if (!have_row ||
+                (step < 0 ? action.rect.y > target_y : action.rect.y < target_y)) {
+                target_y = action.rect.y;
+                have_row = true;
             }
         }
-    }
-    if (start < 0) {
-        for (std::size_t i = 0; i < actions.size(); ++i) {
-            if (actions[i].id == anchor_id) {
-                start = static_cast<int>(i);
-                break;
+        if (!have_row) {
+            return current;
+        }
+        int best = current;
+        int best_distance = 0;
+        for (const Action &action : actions) {
+            if (!action.enabled || !action.focusable || action.rect.y != target_y) {
+                continue;
+            }
+            const int center_x = action.rect.x + action.rect.w / 2;
+            const int distance = AbsInt(center_x - from_x);
+            if (best == current || distance < best_distance) {
+                best = action.id;
+                best_distance = distance;
             }
         }
+        return best;
     }
-    if (start < 0) {
-        return -1;
-    }
-    const int step = direction > 0 ? 1 : -1;
-    const int count = static_cast<int>(actions.size());
-    for (int offset = 1; offset <= count; ++offset) {
-        const int raw = start + step * offset;
-        const int index = ((raw % count) + count) % count;
-        if (actions[static_cast<std::size_t>(index)].enabled) {
-            return actions[static_cast<std::size_t>(index)].id;
+
+    const int step = direction == HomeMoveDirection::Left ? -1 : +1;
+    int best = current;
+    int best_distance = 0;
+    for (const Action &action : actions) {
+        if (!action.enabled || !action.focusable || action.rect.y != from->rect.y) {
+            continue;
+        }
+        const int center_x = action.rect.x + action.rect.w / 2;
+        const int delta = center_x - from_x;
+        if (delta * step <= 0) {
+            continue;
+        }
+        const int distance = AbsInt(delta);
+        if (best == current || distance < best_distance) {
+            best = action.id;
+            best_distance = distance;
         }
     }
-    return -1;
+    return best;
 }
 
 /* The primary action is Home's initial focus when it is enabled.  If it is disabled (for
    example, "already up to date"), start on the next enabled control instead. */
 inline int DefaultHomeFocus(const std::vector<Action> &actions, int anchor_id) {
     for (const Action &action : actions) {
-        if (action.id == anchor_id && action.enabled) {
+        if (action.id == anchor_id && action.enabled && action.focusable) {
             return action.id;
         }
     }
-    return MoveHomeFocus(actions, -1, +1, anchor_id);
+    return FirstEnabled(actions);
 }
 
-enum class HomeMoveDirection { None, Previous, Next };
-
-/* Home treats its controls as one linear cycle.  Up and Right choose the previous control;
-   Down and Left choose the next one.  Keeping this mapping pure makes the d-pad and stick share
-   exactly the same behaviour instead of drifting apart in the input glue. */
+/* D-pad and stick both produce cardinal directions.  Vertical keys win when the user presses two
+   directions in one poll; a lone press is the normal path. */
 inline HomeMoveDirection HomeDirectionFromButtons(bool up, bool right, bool down, bool left) {
-    if (up || right) {
-        return HomeMoveDirection::Previous;
-    }
-    if (down || left) {
-        return HomeMoveDirection::Next;
-    }
+    if (up) return HomeMoveDirection::Up;
+    if (down) return HomeMoveDirection::Down;
+    if (left) return HomeMoveDirection::Left;
+    if (right) return HomeMoveDirection::Right;
     return HomeMoveDirection::None;
 }
 
-/* A pushed stick uses its dominant axis.  Ties keep the historical vertical behaviour; the
-   resulting Previous/Next meaning is identical to the d-pad mapping above. */
+/* A pushed stick uses its dominant axis.  Ties keep the historical vertical behaviour. */
 inline HomeMoveDirection HomeDirectionFromStick(int x, int y, int dead_zone) {
     const int abs_x = x < 0 ? -x : x;
     const int abs_y = y < 0 ? -y : y;
     if (abs_x > abs_y) {
         if (x > dead_zone) {
-            return HomeMoveDirection::Previous;
+            return HomeMoveDirection::Right;
         }
         if (x < -dead_zone) {
-            return HomeMoveDirection::Next;
+            return HomeMoveDirection::Left;
         }
         return HomeMoveDirection::None;
     }
     if (y > dead_zone) {
-        return HomeMoveDirection::Previous;
+        return HomeMoveDirection::Up;
     }
     if (y < -dead_zone) {
-        return HomeMoveDirection::Next;
+        return HomeMoveDirection::Down;
     }
     return HomeMoveDirection::None;
 }

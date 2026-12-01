@@ -278,7 +278,7 @@ private:
     /* Home-screen actions, rebuilt every frame from the same rectangles that get painted, so
        touch hit-testing and the painted buttons can never disagree. */
     void BuildHomeActions(int width, int height);
-    void MoveHomeFocus(int direction);
+    void MoveHomeFocus(HomeMoveDirection direction);
     void NormalizeHomeFocus();
     void ActivateAction(int id);
     void HandleKeys(u32 down);
