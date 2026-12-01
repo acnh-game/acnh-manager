@@ -694,6 +694,7 @@ void TestUpdateAdoption() {
     using acnh_manager::install::Evaluate;
     using acnh_manager::install::Plan;
     using acnh_manager::install::PlanAction;
+    using acnh_manager::net::CurrentOrCarriedAgentVersion;
     using acnh_manager::net::DecideAdoption;
     using acnh_manager::manifest::Manifest;
 
@@ -713,6 +714,15 @@ void TestUpdateAdoption() {
     /* Older on the card, release covers this build: this is the update path. */
     auto newer_ok = DecideAdoption(remote, build, "0.10.0");
     CHECK(newer_ok.newer && newer_ok.adopt && !newer_ok.unsupported);
+
+    /* After uninstall there is no record.  The comparison must fall back to the release carried
+       by the Manager, not to an empty string; otherwise a verified newer remote release is lost
+       until another network check. */
+    CHECK(CurrentOrCarriedAgentVersion("", "0.10.0") == "0.10.0");
+    CHECK(CurrentOrCarriedAgentVersion("1.15.2", "1.15.1") == "1.15.2");
+    const auto no_record_but_carried = DecideAdoption(
+        remote, build, CurrentOrCarriedAgentVersion("", "0.10.0"));
+    CHECK(no_record_but_carried.newer && no_record_but_carried.adopt);
 
     /* Newer, but it does not know this build any more (a new game version shipped): keep the
        release compiled into the app, and say why instead of claiming "up to date". */

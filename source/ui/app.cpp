@@ -701,6 +701,10 @@ void App::Collect() {
     for (const std::string &note : m_report.notes) {
         Trace("collect: %s", note.c_str());
     }
+    /* The card changed or the embedded/dev manifest was reloaded.  A remote release that was
+       already fetched and verified remains trustworthy, but whether it should be the install
+       source depends on the current record (or the carried release when no record exists). */
+    RefreshRemoteAdoption();
     RefreshPlan();
     RefreshForwarderTile();
     UpdateHomeState();
@@ -1086,35 +1090,45 @@ void App::ApplyUpdateCheck(net::UpdateCheckResult result) {
     m_update_http_code = result.http_code;
     m_update_detail = result.detail;
     m_update_remote_version.clear();
-    m_update_newer_unsupported = false;
-    m_have_update_manifest = false;
-    m_update_manifest = manifest::Manifest{};
-    m_have_remote_manifest = false;
-    m_remote_manifest = manifest::Manifest{};
     if (result.outcome == net::UpdateOutcome::Ok) {
         m_update_remote_version = result.agent_version;
-        /* What this console has: the record's version, or the version this build carries when
-           nothing is installed yet. */
-        const std::string installed = m_have_state ? m_state.agent_version : std::string();
-        const std::string current =
-            !installed.empty() ? installed : (m_have_manifest ? m_manifest.agent.version : installed);
         const auto parsed = manifest::Parse(result.manifest_text, kAppVersion);
         if (parsed.ok) {
             m_remote_manifest = parsed.manifest;
             m_have_remote_manifest = true;
-            /* The rule lives in net/update_policy.hpp (pure, host-tested): a newer release is
-               only adopted when the gate accepts *this* build. */
-            const auto decision = net::DecideAdoption(parsed.manifest, m_report.build, current);
-            if (decision.adopt) {
-                m_update_manifest = parsed.manifest;
-                m_have_update_manifest = true;
-            }
-            m_update_newer_unsupported = decision.unsupported;
         }
     }
+    /* A failed or malformed check does not revoke or erase the last successfully verified remote
+       release.  Re-evaluate either that cached release or the new one against what is on the card. */
+    RefreshRemoteAdoption();
     Trace("update check: %s", m_update_detail.c_str());
     RefreshPlan();
     UpdateHomeState();
+}
+
+void App::RefreshRemoteAdoption() {
+    m_have_update_manifest = false;
+    m_update_manifest = manifest::Manifest{};
+    m_update_newer_unsupported = false;
+    if (!m_have_remote_manifest) {
+        return;
+    }
+    /* What this console has: the record's version, or the version this Manager carries when
+       nothing is installed.  Using the carried version as the fallback is what makes 1.15.2 stay
+       selected after uninstall instead of silently reverting to an older embedded payload. */
+    const std::string installed = m_have_state ? m_state.agent_version : std::string();
+    const std::string carried = m_have_manifest ? m_manifest.agent.version : std::string();
+    const std::string current =
+        net::CurrentOrCarriedAgentVersion(installed, carried);
+    /* The rule lives in net/update_policy.hpp (pure, host-tested): a newer release is only adopted
+       when the gate accepts this build. */
+    const auto decision =
+        net::DecideAdoption(m_remote_manifest, m_report.build, current);
+    if (decision.adopt) {
+        m_update_manifest = m_remote_manifest;
+        m_have_update_manifest = true;
+    }
+    m_update_newer_unsupported = decision.unsupported;
 }
 
 /* The version a press of the primary button would install, when that is newer than what this
@@ -1440,10 +1454,8 @@ void App::RunInstall() {
     }
 #endif
     if (ok) {
-        /* The record now describes the version we just installed; the remote release is no
-           longer "newer than what is installed", so the next Collect() drops it (and with it the
-           update button). */
-        m_have_update_manifest = false;
+        /* The record now describes the version we just installed; Collect() re-evaluates the
+           cached remote release against that new state. */
         Collect();
     }
     m_page = Page::Result;
@@ -1547,10 +1559,8 @@ void App::RunAgentFollowUp() {
     m_agent_follow_reason = ok ? std::string() : error;
     m_result_error = error;
     m_last_failed = !ok;
-    if (ok) {
-        /* The release we just wrote is the newest one there is, so the update button goes away. */
-        m_have_update_manifest = false;
-    }
+    /* Retain the verified remote release for later uninstall/reinstall decisions; Collect() only
+       keeps it active when it is still newer than the resulting card state. */
     Trace("install: agent follow-up %s files=%d%s%s", ok ? "installed" : "failed", files_written,
           error.empty() ? "" : " error=", error.c_str());
     Collect();
@@ -3171,9 +3181,10 @@ void App::RenderUpdateCenter(Surface surface) {
     const bool manager_known =
         m_have_remote_manifest && m_remote_manifest.manager.present;
     const bool agent_action_enabled =
-        agent_update && !checking && !m_manager_update_running;
+        agent_update && !checking && !check_failed && !m_manager_update_running;
     const bool manager_action_enabled =
-        manager_update && manager_path_ok && !checking && !m_manager_update_running;
+        manager_update && manager_path_ok && !checking && !check_failed &&
+        !m_manager_update_running;
     const bool recheck_enabled = !checking && !m_manager_update_running;
     const int bottom_action =
         restart_supported ? kActionUpdateRestart : kActionUpdateRecheck;

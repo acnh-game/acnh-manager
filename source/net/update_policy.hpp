@@ -33,6 +33,14 @@ struct AdoptionDecision {
     bool unsupported{false}; /* newer, but nothing in games[] covers this build */
 };
 
+/* A remote release is compared with the record when one exists, otherwise with the release
+   carried by this Manager.  Keeping this fallback in one place matters after uninstall: using an
+   empty string there makes every verified remote release ineligible until another network check. */
+inline std::string CurrentOrCarriedAgentVersion(std::string_view installed,
+                                                std::string_view carried) {
+    return installed.empty() ? std::string(carried) : std::string(installed);
+}
+
 inline bool ManagerReleaseAvailable(const manifest::ManagerRelease &release,
                                     std::string_view current) {
     return release.present && !release.version.empty() && !current.empty() &&

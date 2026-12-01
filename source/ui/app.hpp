@@ -126,6 +126,9 @@ private:
     void StartUpdateCheck(bool silent = false);
     void PollUpdateCheck();
     void ApplyUpdateCheck(net::UpdateCheckResult result);
+    /* Re-evaluate the last successfully verified remote release against the current card state.
+       This keeps the verified update source across install/uninstall without another request. */
+    void RefreshRemoteAdoption();
     /* Home page: the check button's second line (idle / running / result, in the current
        language, built at render time so a language switch cannot leave a stale sentence). */
     std::string UpdateSubtitle() const;
