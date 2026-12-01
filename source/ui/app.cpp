@@ -275,7 +275,7 @@ constexpr int kFooterHeight = 44;
 constexpr int kMargin = 40;
 constexpr int kCardGap = 18;
 constexpr int kLogHeaderHeight = 48;
-constexpr int kLogFontSize = 14;
+constexpr int kLogFontSize = 12;
 /* Card layout: header height, horizontal padding, distance from the body to the bottom
    border, label column width, row gap.  Card height is measured from the content (see
    RowsHeight); when a page does not fit, the row gap tightens first and clipping is the
