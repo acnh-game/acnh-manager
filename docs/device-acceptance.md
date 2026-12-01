@@ -1868,3 +1868,20 @@ ACNH-Manager 2.4.2 继续内嵌 ACNH Agent 1.15.1。发布链从干净的 `df1a4
 - 旧版兼容升级使用正式发布的 2.3.2 完整验证：更新中心看到“当前 2.3.2 · 可用 2.4.2”，
   下载完成后显示“更新完成，可立即重启”，按“立即重启”后运行界面页脚显示版本 2.4.2；
 - 商店升级 PR #1080 已更新到 `acnh-manager-2.4.2.nro`，Spinarak CI 通过。
+
+## 2.4.3 正式发布验收(2026-12-01)
+
+ACNH-Manager 2.4.3 内嵌 ACNH Agent 1.15.2。完整链先在 Agent 导入后提交一次，再从干净树执行
+`tools/release.sh --manager-only`，最终 NRO 构建戳为
+`2026-12-01T06:27:59Z+5e45c28+src:0daa8a68+release`，不含 `-dirty` 或 `+devaids`。
+
+- NRO 大小 `4,343,949 B`；
+- NRO SHA-256 `9b41d3f7d47330bf3693e48f760bc137d39814c50bf5286d24a1a72c86b81420`；
+- `tools/verify-release.py --nro` 79 项检查全部通过；
+- 发布锁和内嵌 payload 均为 Agent 1.15.2 / commit `527398be5d6a`；
+- 通过 FTP 以 `acnh-manager.nro` 为远端名写入标准路径，回读 SHA-256 一致；
+- 最终 release 首页页脚显示“版本 2.4.3”，识别已安装 Agent 1.15.2；
+- 详情页按 `Y` 打开运行日志；日志页使用 12 px 正文、紧凑行距和独立 44/34 px 标题/返回栏；
+- 日志可在文件首屏正确停住，长行按宽度换行，方向键逐行、左摇杆四倍重复频率滚动；
+- 指南站兜底 NRO、三件套和 `agent-files.json` 已同步并部署到 `sh1`；
+- `tools/check-distribution.py` 对 Gitee 与 SH1 自有渠道全部通过；官方商店仍单独显示 PENDING。
