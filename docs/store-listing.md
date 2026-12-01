@@ -37,7 +37,7 @@
 
 - [ ] `packaging/listing.json` 的中英文案与当前功能一致(尤其"当前支持范围");
 - [x] `assets/icon.png` 与 `assets/screen.png`(横幅)都是最新设计稿;
-- [x] 截图已更新为 2.2.1 英文界面(`assets/screenshots/`,真机四张;2.2.2 至 2.4.3 沿用);
+- [x] 截图已更新为 2.2.1 英文界面(`assets/screenshots/`,真机四张;2.2.2 至 2.4.4 沿用);
 - [ ] `packaging/nro/acnh-manager-<版本>.nro` 与本次构建逐字节一致;`pkgbuild.json` 的 update
       资产指向同一版本：
       `https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/nro/acnh-manager-<版本>.nro`。
@@ -45,10 +45,10 @@
 - [ ] 本地测试仓库(`repo.json` + Sphaira 自定义商店源)能完成搜索→安装→更新→卸载;
 - [ ] PR 里带上 `icon.png`(必需)与 `screen.png`/截图(推荐)。
 
-当前发布动作:2.4.3 的代码、重新生成的 forwarder、双签材料、内嵌 Agent 1.15.2 和版本化 NRO
-发布后，需要把商店 PR 更新到 `acnh-manager-2.4.3.nro`。1.0.1 的初始收录 PR #852、2.2.1 的
-升级 PR #975 与 2.4.2 的升级 PR #1080 已合并。下表的未勾选项表示本次 2.4.3 上架前仍需完成的
-发布动作，不代表功能未实现。
+当前发布动作:2.4.4 的代码、重新生成的 forwarder、双签材料、内嵌 Agent 1.15.2 和版本化 NRO
+发布后，需要把商店 PR #1080 原地更新到 `acnh-manager-2.4.4.nro`。1.0.1 的初始收录 PR #852、
+2.2.1 的升级 PR #975 与 2.4.2 的升级 PR #1080 已合并；2.4.3 的更新也提交到同一 PR。下表的
+未勾选项表示本次 2.4.4 上架前仍需完成的发布动作，不代表功能未实现。
 
 PR 里该带的文件(其余都是构建期产物,按上游 README 排除):
 
