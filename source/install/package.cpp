@@ -15,6 +15,8 @@ constexpr std::size_t kCnmtHeaderSize = 0x20;       /* title id .. required syst
 constexpr std::size_t kCnmtContentEntrySize = 0x38; /* 0x20 sha256 + 0x18 content info */
 constexpr std::size_t kContentInfoSize = 0x18;
 constexpr std::size_t kMetaInfoSize = 0x10;
+/* A ticket and its certificate are fixed-size authentication data, not content payloads. */
+constexpr std::uint64_t kMaxTicketOrCertificateBytes = 1024 * 1024;
 
 bool EndsWith(std::string_view text, std::string_view suffix) {
     return text.size() >= suffix.size() &&
@@ -244,6 +246,11 @@ bool ReadPackage(ContainerReader &reader, std::string_view name, std::uint64_t c
         }
         if (cert == nullptr) {
             *error = "the package carries a ticket without its certificate: " + entry.name;
+            return false;
+        }
+        if (entry.size > kMaxTicketOrCertificateBytes ||
+            cert->size > kMaxTicketOrCertificateBytes) {
+            *error = "the package carries an oversized ticket or certificate";
             return false;
         }
         PackageTicket pair;

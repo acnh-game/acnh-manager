@@ -485,6 +485,11 @@ void HttpServer::Poll() {
             }
         }
         if (!connection.out.empty()) {
+            if (now > connection.deadline_ms) {
+                Trace("http: %s stopped reading its answer, closing", connection.peer.c_str());
+                Close(connection);
+                continue;
+            }
             Flush(connection);
             continue;
         }

@@ -105,7 +105,10 @@ bool CollectEntries(const std::vector<std::string> &names,
         }
         ContainerEntry entry;
         entry.name = name;
-        entry.offset = data_offset + sizes[i].first;
+        if (!AddNoOverflow(data_offset, sizes[i].first, &entry.offset)) {
+            *error = "an entry offset overflows the container address space";
+            return false;
+        }
         /* The bytes the entry occupies.  For a compressed content this is the `.ncz` stream; the
            NCA it rebuilds is larger, and that size is filled in when the NCZ tables are read. */
         entry.size = sizes[i].second;
@@ -289,10 +292,21 @@ bool ParseXci(ContainerReader &reader, std::uint64_t container_size, ContainerIn
             if (Lower(names[i]) != "secure") {
                 continue;
             }
+            std::uint64_t secure_offset = 0;
+            if (!AddNoOverflow(data_offset, sizes[i].first, &secure_offset)) {
+                *error = "the secure partition offset overflows the container address space";
+                return false;
+            }
+            if (container_size != 0 &&
+                (secure_offset > container_size ||
+                 sizes[i].second > container_size - secure_offset)) {
+                *error = "the secure partition lies outside the container";
+                return false;
+            }
             std::vector<std::string> secure_names;
             std::vector<std::pair<std::uint64_t, std::uint64_t>> secure_sizes;
             std::uint64_t secure_data_offset = 0;
-            if (!ParseHfs0(reader, data_offset + sizes[i].first, container_size, &secure_names,
+            if (!ParseHfs0(reader, secure_offset, container_size, &secure_names,
                            &secure_sizes, &secure_data_offset, error)) {
                 return false;
             }

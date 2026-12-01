@@ -533,6 +533,8 @@ void TestHelpers() {
     CHECK(!IsSafeTarget("a/../b"));
     CHECK(!IsSafeTarget(".."));
     CHECK(!IsSafeTarget("a\\b"));
+    CHECK(!IsSafeTarget(std::string(acnh_manager::manifest::kMaxTargetBytes + 1, 'a')));
+    CHECK(IsSafeTarget(std::string(acnh_manager::manifest::kMaxTargetBytes, 'a')));
     CHECK(CompareVersions("0.1.0", "0.2.0") < 0);
     CHECK(CompareVersions("0.2.0", "0.2.0") == 0);
     CHECK(CompareVersions("0.10.0", "0.9.0") > 0);
@@ -1093,6 +1095,31 @@ void TestContainer() {
     CHECK(!OpenContainer(truncated, "game.nsp", data_offset, &info, &error));
     CHECK(!error.empty());
 
+    /* Relative entry offsets are added to the table's data start.  A wrapped sum used to land
+       inside the file and let a malformed entry through, so both container families must reject
+       it explicitly. */
+    auto overflowed_pfs = MakePfs0(files);
+    PutU64(overflowed_pfs, 0x10, UINT64_MAX);
+    PutU64(overflowed_pfs, 0x18, 1);
+    MemoryReader overflowed_pfs_reader(std::move(overflowed_pfs));
+    CHECK(!OpenContainer(overflowed_pfs_reader, "game.nsp", image_size, &info, &error));
+    CHECK(error.find("offset overflows") != std::string::npos);
+
+    auto overflowed_xci = MakeXci({{"aaa.nca", 0x200}});
+    PutU64(overflowed_xci, 0xF010, UINT64_MAX);
+    const std::uint64_t overflowed_xci_size = overflowed_xci.size();
+    MemoryReader overflowed_xci_reader(std::move(overflowed_xci));
+    CHECK(!OpenContainer(overflowed_xci_reader, "card.xci", overflowed_xci_size, &info, &error));
+    CHECK(error.find("offset overflows") != std::string::npos);
+
+    auto oversized_secure = MakeXci({{"aaa.nca", 0x200}});
+    PutU64(oversized_secure, 0xF018, UINT64_MAX);
+    const std::uint64_t oversized_secure_size = oversized_secure.size();
+    MemoryReader oversized_secure_reader(std::move(oversized_secure));
+    CHECK(!OpenContainer(oversized_secure_reader, "card.xci", oversized_secure_size, &info,
+                         &error));
+    CHECK(error.find("outside the container") != std::string::npos);
+
     /* An unknown extension is still parsed by magic (a wrong suffix is the user's typo, not a
        reason to refuse a valid package). */
     auto renamed = MakePfs0(files);
@@ -1343,6 +1370,14 @@ void TestPackageTickets() {
     PackageInfo broken;
     CHECK(!ReadPackage(orphan_reader, "game.nsp", 0, &broken, &error));
     CHECK(!error.empty());
+
+    auto oversized = MakePfs0({{kMeta, 0x100},
+                               {rights_a + ".tik", 1024 * 1024 + 1},
+                               {rights_a + ".cert", 0x200}});
+    const std::uint64_t oversized_size = oversized.size();
+    MemoryReader oversized_reader(std::move(oversized));
+    CHECK(!ReadPackage(oversized_reader, "game.nsp", oversized_size, &broken, &error));
+    CHECK(error.find("oversized ticket") != std::string::npos);
 }
 
 /* The transfer's hand-off queue (install/transfer_queue.hpp): the reader thread fills slots, the UI
@@ -3070,6 +3105,11 @@ void TestNczTables() {
     CHECK(ParseNczHeader(file.data(), file.size(), &header, &error));
     bad = file;
     PutU64(bad, tables + 0, 0x2000);
+    CHECK(!ParseNczTables(bad.data() + tables, bad.size() - tables, header, bad.size(), &info,
+                          &error));
+    bad = file;
+    PutU64(bad, tables + 0, UINT64_MAX);
+    PutU64(bad, tables + 8, 1);
     CHECK(!ParseNczTables(bad.data() + tables, bad.size() - tables, header, bad.size(), &info,
                           &error));
     CHECK(!ParseNczTables(file.data() + tables, 64, header, file.size(), &info, &error));

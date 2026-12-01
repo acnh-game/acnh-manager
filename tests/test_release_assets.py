@@ -34,11 +34,37 @@ class ReleaseAssetTests(unittest.TestCase):
         self.assertEqual(normalized, canonical)
         self.assertEqual(overlay, {"dirty": False, "buildFlags": 2})
 
-        normalized, overlay, ok = tool.strip_legacy_agent_compat(
-            {**canonical, "dirty": True, "buildFlags": 262}, canonical)
-        self.assertFalse(ok)
-        self.assertEqual(normalized, {**canonical, "dirty": True, "buildFlags": 262})
-        self.assertEqual(overlay, {"dirty": True, "buildFlags": 262})
+        invalid_overlays = (
+            {"dirty": False},
+            {"buildFlags": 2},
+            {"dirty": True, "buildFlags": 2},
+            {"dirty": False, "buildFlags": 262},
+            {"dirty": 0, "buildFlags": 2},
+            {"dirty": False, "buildFlags": 2.0},
+            {"dirty": False, "buildFlags": "2"},
+        )
+        for extra in invalid_overlays:
+            with self.subTest(extra=extra):
+                candidate = {**canonical, **extra}
+                normalized, overlay, ok = tool.strip_legacy_agent_compat(candidate, canonical)
+                self.assertFalse(ok)
+                self.assertEqual(normalized, candidate)
+                self.assertEqual(
+                    overlay,
+                    {key: value for key, value in extra.items()
+                     if key in tool.LEGACY_AGENT_COMPAT},
+                )
+
+        other_differences = (
+            {"dirty": False, "buildFlags": 2, "unexpected": True},
+            {"version": "1.15.0", "dirty": False, "buildFlags": 2},
+        )
+        for extra in other_differences:
+            with self.subTest(other_difference=extra):
+                candidate = {**canonical, **extra}
+                normalized, _, ok = tool.strip_legacy_agent_compat(candidate, canonical)
+                self.assertTrue(ok)
+                self.assertNotEqual(normalized, canonical)
 
     def test_store_pkgbuild_uses_versioned_nro_url(self):
         tool = load_tool("manager_make_store", "make-store-package.py")

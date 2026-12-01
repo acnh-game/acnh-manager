@@ -188,6 +188,13 @@ bool GameInstall::Prepare(std::string *error) {
            cartridge image all have `header.size == entry.size` per content), so this is a
            safeguard with a log line rather than a behaviour change. */
         if (has_header) {
+            if (!entry.compressed && header.size > entry.packed_size) {
+                *error = "the NCA header declares more bytes than the container carries: " +
+                         entry.name;
+                m_status.stage = InstallStage::Failed;
+                m_status.error = *error;
+                return false;
+            }
             if (header.size > 0 && header.size != entry.size) {
                 Note("install: %s is %llu bytes in the container, %llu as an NCA",
                      entry.name.c_str(), static_cast<unsigned long long>(entry.size),

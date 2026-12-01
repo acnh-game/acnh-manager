@@ -256,7 +256,7 @@ spike 只读:不写游戏目录,不创建 `state.json`。
 | 模块 | 职责 |
 |---|---|
 | `source/util/json.*` | 极简 JSON 子集解析与输出(对象/数组/字符串含 `\uXXXX` 与代理对/数字/布尔/null),对象保持插入顺序。**通用基础设施**:清单、安装记录、设置文件三处都用它,所以放在 `util/` 而不是清单模块里 |
-| `source/manifest/manifest.*` | 发布清单解析与**安装边界校验**:schema、`target` 路径安全、`sha256` 64 位十六进制、`size>0`、`restart` 取值、`app.minVersion`;Agent 版本、dirty、build flags 仅作为可选展示信息,不构成安装兼容门槛 |
+| `source/manifest/manifest.*` | 发布清单解析与**安装边界校验**:schema、`target` 路径安全与长度上限（加上安装器补的前导 `/` 后不能超过 FS_MAX_PATH）、`sha256` 64 位十六进制、`size>0`、`restart` 取值、`app.minVersion`;Agent 版本、dirty、build flags 仅作为可选展示信息,不构成安装兼容门槛 |
 | `source/install/gate.*` | 门控判定 `Evaluate()`、安装决策 `Plan()`、`state.json` 的序列化/解析 |
 | `source/env/config_ini.*` | `override_config.ini` 与 per-title `config.ini` 的语义解析,产出"启动游戏要不要按键"的人话提示(纯逻辑) |
 | `source/env/cheat_file.*` | 旧金手指冲突的**两半判据**:文件名(`IsLegacyCheatFileName`:主模块号前 8 字节的十六进制 + `.txt`,20 字符,大小写都认)与内容(`ChatCodeCheatEntry`:文件里存在同时读 `main+0x05255A60`(文字输入对象)和 `main+0x5474040`(玩家链)的条目)。文件名形状来自 dmnt 的载入路径,内容判据来自 cheat 本身的关键地址:重命名条目不影响识别,而只带玩家链的条目(里程数那条)不会被误报。解析容忍注释、花括号、CRLF 与开头的 UTF-8 BOM(记事本默认就写 BOM,而 BOM 会让第一行不再被当成条目头、连带丢掉那条代码)。纯逻辑,主机侧有回归用例。**这两个地址是版本绑定的**:重生成 cheat(换游戏版本、改偏移)必须同步改常量与夹具,否则检测会静默不再命中 |
@@ -611,8 +611,10 @@ DigiCert / ISRG / GlobalSign 等一长串),而镜像里的 libcurl 是 7.69.1,�
   ```
 
   领域前缀避免把 Manager 清单签名与授权 grant、权限快照或其他 Ed25519 用途互换。
-- 过渡版先取 `.ed25519.sig` 并优先验证;新签名不存在或未通过时,才回退旧 `.sig`。两边都不可用
-  或都验不过时,清单不解析、不显示版本、不会下载任何 payload。
+- 过渡版及之后携带 Ed25519 公钥的 Manager **只接受** `.ed25519.sig`。Ed25519 签名缺失或验签
+  失败时直接拒绝清单,不能降级到旧 `.sig`;只有构建里从未嵌入 Ed25519 锚点的旧版 Manager
+  才走 P-256。旧 `.sig` 仍会随每次发布生成,因为已经安装的 P-256-only Manager 需要它来升级。
+  对当前版本而言,任一侧验证不通过时,清单都不解析、不显示版本、不会下载任何 payload。
 - `tools/sign-manifest.py` 每次都同时生成并复验两份签名;`tools/verify-release.py` 同时验证两把
   公钥、两份签名和 NRO 里嵌入的原始公钥字节。
 - 发布锁分别记录 `signingPublicKeySha256` 与 `ed25519SigningPublicKeySha256`,让任何密钥变更

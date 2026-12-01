@@ -123,8 +123,9 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   唯一例外是演示用的 `probe.cpp`,它故意把裸指针交给 `fs*`。
 - **发布清单必须双签**:`tools/sign-manifest.py --key ~/.switch/acnh-manager-signing-key.pem
   --ed25519-key ~/.switch/acnh-signing-key.pem` 同时生成旧客户端读取的
-  `agent-manifest.json.sig`(P-256)和过渡版优先读取的
-  `agent-manifest.json.ed25519.sig`(Ed25519)。私钥都在 `~/.switch/`、600、不入库、要备份；
+  `agent-manifest.json.sig`(P-256)和当前客户端必须使用的
+  `agent-manifest.json.ed25519.sig`(Ed25519)。当前客户端不会在 Ed25519 失败后降级到 P-256；
+  旧 `.sig` 只为已经安装的 P-256-only Manager 保留。私钥都在 `~/.switch/`、600、不入库、要备份；
   公钥 `data/agent_pubkey.bin` 与 `data/agent_ed25519_pubkey.bin` 入库并编进 NRO。漏签、
   换钥或两边公钥不配套的后果见 `docs/architecture.md` 第 9.2 节。
 - **Gitee push 不等于全渠道发布完成**：Manager 发布后还要把兜底文件同步到指南仓库、构建并

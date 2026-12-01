@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 /* Parsing and validation of the release manifest (agent-manifest.json).
@@ -20,6 +21,9 @@
 namespace acnh_manager::manifest {
 
 inline constexpr int kSchemaVersion = 1;
+/* The installer prepends "/" before handing a target to fs*, whose maximum absolute path
+   including the terminating NUL is FS_MAX_PATH (0x301). */
+inline constexpr std::size_t kMaxTargetBytes = 0x2FF;
 /* Hard ceiling for the self-update NRO loaded into memory by the worker. */
 inline constexpr std::uint64_t kManagerNroMaxBytes = 32ull * 1024 * 1024;
 

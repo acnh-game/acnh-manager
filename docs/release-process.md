@@ -144,7 +144,7 @@ agent-manifest.json                仓库根目录的"当前版本"清单(agent/
                                      发布记录,另带 Manager 自更新对象;更新中心按 raw
                                      地址读它)
 agent-manifest.json.sig            旧 P-256 签名(供已发布 Manager 升级)
-agent-manifest.json.ed25519.sig    Ed25519 签名(过渡版优先验证)
+agent-manifest.json.ed25519.sig    Ed25519 签名(当前客户端强制验证)
 ```
 
 发布记录与 `data/` 由同一次导入写出,内容逐字节对应;`data/` 只是改名后的构建输入。
@@ -262,7 +262,7 @@ https://gitee.com/acnh-game/acnh-manager/raw/main/
 …/raw/main/agent-manifest.json
 # 旧 P-256 清单签名(已发布 Manager 用它完成升级)
 …/raw/main/agent-manifest.json.sig
-# 过渡版优先读取的 Ed25519 清单签名
+# 当前客户端强制验证的 Ed25519 清单签名
 …/raw/main/agent-manifest.json.ed25519.sig
 # 当前版本清单里的 Manager 自更新目标，以及该版本商店 PR 的 update 资产
 …/raw/main/packaging/nro/acnh-manager-<appVersion>.nro

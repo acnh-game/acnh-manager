@@ -146,7 +146,7 @@ bool ParseGame(const json::Value &node, std::size_t index, GameEntry *out, std::
 }  // namespace
 
 bool IsSafeTarget(std::string_view target) {
-    if (target.empty() || target.front() == '/') {
+    if (target.empty() || target.size() > kMaxTargetBytes || target.front() == '/') {
         return false;
     }
     for (const char c : target) {

@@ -4,10 +4,10 @@
 
    The check is a *hint and a source of files*, and it is deliberately split from the transport:
    `net::Get()` does the HTTPS with verification off (no trust store exists on this stack).
-   The transition build prefers the Ed25519 `.ed25519.sig` signature and falls back to the
-   legacy P-256 `.sig`, using public keys embedded in this build; only a manifest that passes
-   one of those checks is parsed.  A spoofed answer therefore cannot introduce a version we
-   would offer to install, let alone files.
+   A build carrying the Ed25519 public key accepts only the `.ed25519.sig` signature.  The
+   legacy P-256 `.sig` fallback exists only for a legacy build with no Ed25519 anchor.  Only a
+   manifest that passes the applicable check is parsed, so a spoofed answer cannot introduce a
+   version we would offer to install, let alone files.
 
    Nothing here touches the UI or blocks on anything the caller did not ask for: the call is
    synchronous, and `net::UpdateCheckTask` runs it on a worker thread so the interface keeps

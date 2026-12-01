@@ -7,6 +7,7 @@
 #include <switch.h>
 
 #include <chrono>
+#include <cerrno>
 
 #include <sys/socket.h>
 #include <unistd.h>
@@ -222,6 +223,7 @@ bool HttpUploadSource::ServiceAttachedPart() {
        with zeros in it -- the log said "first=00000000", and the container parse answered "unknown
        container". */
     std::size_t got = from_server > length ? length : from_server;
+    const std::uint64_t read_deadline = NowMs() + kSilenceTimeoutMs;
     while (got < length) {
         const ssize_t chunk = recv(fd, body.data() + got, length - got, 0);
         if (chunk > 0) {
@@ -230,6 +232,12 @@ bool HttpUploadSource::ServiceAttachedPart() {
         }
         if (chunk == 0) {
             break; /* the browser closed early */
+        }
+        if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+            break;
+        }
+        if (NowMs() > read_deadline) {
+            break;
         }
         /* A short pause rather than a busy loop: the body arrives in TCP segments. */
         svcSleepThread(2000000ull); /* 2 ms */
@@ -255,13 +263,17 @@ bool HttpUploadSource::ServiceAttachedPart() {
                                "application/json; charset=utf-8", response_body.size());
     std::string out = head + response_body;
     std::size_t sent = 0;
-    while (sent < out.size()) {
+    const std::uint64_t send_deadline = NowMs() + kSilenceTimeoutMs;
+    while (sent < out.size() && NowMs() <= send_deadline) {
         const ssize_t chunk = send(fd, out.data() + sent, out.size() - sent, 0);
         if (chunk > 0) {
             sent += static_cast<std::size_t>(chunk);
             continue;
         }
         if (chunk < 0) {
+            if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+                break;
+            }
             svcSleepThread(2000000ull);
         }
     }
@@ -278,7 +290,7 @@ bool HttpUploadSource::Read(std::uint64_t offset, std::size_t size, std::uint8_t
     if (!m_open || !m_abort_reason.empty()) {
         return false;
     }
-    if (offset + size > m_size) {
+    if (offset > m_size || size > m_size - offset) {
         m_abort_reason = "the browser's file is shorter than the package needs";
         return false;
     }

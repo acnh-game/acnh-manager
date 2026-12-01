@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 #include "install/range_probe.hpp"
@@ -22,6 +23,10 @@ struct Body {
 
 std::size_t OnBody(char *data, std::size_t size, std::size_t count, void *user) {
     auto *body = static_cast<Body *>(user);
+    if (count != 0 && size > std::numeric_limits<std::size_t>::max() / count) {
+        body->overflow = true;
+        return 0;
+    }
     const std::size_t bytes = size * count;
     const std::size_t room = body->want - body->got;
     const std::size_t take = bytes < room ? bytes : room;
@@ -220,6 +225,9 @@ bool HttpSource::Read(std::uint64_t offset, std::size_t size, std::uint8_t *out)
     }
     if (size == 0) {
         return true;
+    }
+    if (offset > m_size || size > m_size - offset) {
+        return false;
     }
     auto *curl = static_cast<CURL *>(m_curl);
     char range[64];

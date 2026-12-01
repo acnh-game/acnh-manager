@@ -19,6 +19,9 @@ constexpr const char *kStatePath = "/switch/ACNH-Manager/state.json";
 constexpr const char *kTempSuffix = ".acnh-tmp";
 constexpr const char *kOldSuffix = ".acnh-old";
 constexpr std::size_t kChunkSize = 64 * 1024;
+/* All whole-file reads through this module are small local metadata or Agent payloads.  Keeping
+   this bounded turns a corrupt card entry into an error instead of an allocation attempt. */
+constexpr std::size_t kWholeFileMaxBytes = 32 * 1024 * 1024;
 
 /* fs-call tracing: see SetFsTraceSink in the header. */
 Log *g_fs_trace = nullptr;
@@ -165,7 +168,14 @@ bool ReadWholeFile(FsFileSystem &sd, const std::string &path, std::vector<u8> *o
     if (R_FAILED(rc) || size < 0) {
         fsFileClose(&file);
         if (error != nullptr) {
-            *error = Describe("size " + path, rc);
+            *error = Describe("size " + path, R_FAILED(rc) ? rc : MAKERESULT(1, 1));
+        }
+        return false;
+    }
+    if (static_cast<std::uint64_t>(size) > kWholeFileMaxBytes) {
+        fsFileClose(&file);
+        if (error != nullptr) {
+            *error = "the file is larger than the whole-file read limit: " + path;
         }
         return false;
     }
@@ -422,9 +432,15 @@ int CleanLeftovers(FsFileSystem &sd, const std::string &dir,
     s64 read = 0;
     while (R_SUCCEEDED(fsDirRead(&handle, &read, 1, &entry)) && read > 0) {
         const std::string name = entry.name;
-        /* Match the family rather than each suffix constant: a leftover is any sibling we
-           created, and missing one because a suffix was renamed would be silent. */
-        if (name.find(".acnh-") == std::string::npos) {
+        /* Only delete the two exact suffixes this engine creates.  A substring match could
+           remove an unrelated user file whose name merely contains ".acnh-". */
+        const bool temp = name.size() >= std::strlen(kTempSuffix) &&
+                          name.compare(name.size() - std::strlen(kTempSuffix),
+                                       std::strlen(kTempSuffix), kTempSuffix) == 0;
+        const bool backup = name.size() >= std::strlen(kOldSuffix) &&
+                            name.compare(name.size() - std::strlen(kOldSuffix),
+                                         std::strlen(kOldSuffix), kOldSuffix) == 0;
+        if (!temp && !backup) {
             continue;
         }
         const std::string path = absolute + "/" + name;

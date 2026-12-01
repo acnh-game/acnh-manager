@@ -1,6 +1,7 @@
 #include "http.hpp"
 
 #include <cstdio>
+#include <limits>
 
 #include <switch.h>
 #include <curl/curl.h>
@@ -18,8 +19,12 @@ struct Body {
 
 std::size_t WriteCallback(char *ptr, std::size_t size, std::size_t nmemb, void *userdata) {
     auto *body = static_cast<Body *>(userdata);
+    if (nmemb != 0 && size > std::numeric_limits<std::size_t>::max() / nmemb) {
+        body->overflowed = true;
+        return 0;
+    }
     const std::size_t bytes = size * nmemb;
-    if (body->text.size() + bytes > body->max) {
+    if (bytes > body->max || body->text.size() > body->max - bytes) {
         body->overflowed = true;
         return 0; /* fail the transfer early instead of filling memory */
     }

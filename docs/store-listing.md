@@ -37,7 +37,7 @@
 
 - [ ] `packaging/listing.json` 的中英文案与当前功能一致(尤其"当前支持范围");
 - [x] `assets/icon.png` 与 `assets/screen.png`(横幅)都是最新设计稿;
-- [x] 截图已更新为 2.2.1 英文界面(`assets/screenshots/`,真机四张;2.2.2 沿用);
+- [x] 截图已更新为 2.2.1 英文界面(`assets/screenshots/`,真机四张;2.2.2 至 2.4.1 沿用);
 - [ ] `packaging/nro/acnh-manager-<版本>.nro` 与本次构建逐字节一致;`pkgbuild.json` 的 update
       资产指向同一版本：
       `https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/nro/acnh-manager-<版本>.nro`。
@@ -109,7 +109,7 @@ cd build/scratch/spinarak-check/packages && python3 ../spinarak.py
 3. 键盘输入名称(随意,例如 `ACNH-Test`),再输入 URL:**`http://<Mac 的局域网 IP>:8080`**
    —— Sphaira 会自己补上 `/repo.json`(`ui/menus/appstore.cpp` 里 `suffix{"/repo.json"}`),
    所以你写不写 `/repo.json` 都行;
-4. 它会切到这个商店并加载:应能看到 `ACNH-Manager`(Tools,2.2.2),详情页顶部是横幅、
+4. 它会切到这个商店并加载:应能看到 `ACNH-Manager`(Tools,当前 `APP_VERSION`),详情页顶部是横幅、
    下方是四张截图 —— 这一眼就把 `screen.png` 的尺寸/比例与截图顺序一起验了;
 5. **安装**:按 `A` → 完成后卡上应出现 `/switch/ACNH-Manager/acnh-manager.nro`
    (商店包只包含这一个文件;动森 Game Agent 的三件套是 App 自己装的,不受影响);

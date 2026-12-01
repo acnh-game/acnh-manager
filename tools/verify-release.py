@@ -110,14 +110,22 @@ def strip_legacy_agent_compat(served_agent: object, canonical_agent: object):
     if not isinstance(served_agent, dict) or not isinstance(canonical_agent, dict):
         return served_agent, {}, False
     normalized = dict(served_agent)
-    overlay = {}
-    for key, expected in LEGACY_AGENT_COMPAT.items():
-        if key in normalized and key not in canonical_agent:
-            overlay[key] = normalized.pop(key)
-    valid = not overlay or overlay == LEGACY_AGENT_COMPAT
-    if not valid:
-        normalized = dict(served_agent)
-    return normalized, overlay, valid
+    overlay = {
+        key: normalized[key]
+        for key in LEGACY_AGENT_COMPAT
+        if key in normalized and key not in canonical_agent
+    }
+    if not overlay:
+        return normalized, {}, True
+    exact_types = (
+        type(overlay.get("dirty")) is bool and
+        type(overlay.get("buildFlags")) is int
+    )
+    if not exact_types or overlay != LEGACY_AGENT_COMPAT:
+        return dict(served_agent), overlay, False
+    for key in LEGACY_AGENT_COMPAT:
+        normalized.pop(key)
+    return normalized, overlay, True
 
 
 def app_version() -> str:

@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
-#include <cstdlib>
 #include <cstring>
 
 #include "install/nca.hpp"
@@ -989,6 +988,7 @@ bool ContentInstaller::ListContentFiles(const std::string &path, std::uint64_t t
 bool ContentInstaller::ReadFromContent(const std::string &path, std::uint64_t title_id,
                                        FsFileSystemType type, const std::string &name,
                                        std::vector<std::uint8_t> *out, std::string *error) {
+    constexpr s64 kMaxReadBytes = 8 * 1024 * 1024;
     out->clear();
     FsFileSystem fs{};
     if (!MountContent(path, title_id, type, &fs, error)) {
@@ -1032,6 +1032,12 @@ bool ContentInstaller::ReadFromContent(const std::string &path, std::uint64_t ti
         fsFileClose(&file);
         fsFsClose(&fs);
         *error = "the file inside the content is empty";
+        return false;
+    }
+    if (size > kMaxReadBytes) {
+        fsFileClose(&file);
+        fsFsClose(&fs);
+        *error = "the file inside the content is larger than the installer accepts";
         return false;
     }
     out->resize(static_cast<std::size_t>(size));

@@ -8,8 +8,9 @@ migration:
     bytes.  Old Managers still fetch exactly this file and can therefore upgrade to the
     transition build.
   * `agent-manifest.json.ed25519.sig` is a 64-byte Ed25519 signature over
-    `"ACNH-MANAGER-MANIFEST-v1" NUL || exact manifest bytes`.  The transition Manager prefers
-    it and falls back to the legacy signature only when the new one is unavailable or invalid.
+    `"ACNH-MANAGER-MANIFEST-v1" NUL || exact manifest bytes`.  Current Managers accept only this
+    signature; the legacy P-256 file exists solely so already-installed P-256-only Managers can
+    reach the transition build.
 
 Both private keys live outside the repository.  The public halves embedded in the NRO are
 checked before anything is written, so a mismatch fails on the release machine instead of on
