@@ -1657,7 +1657,7 @@ void App::HandleStick(const PadState &pad) {
             MoveUpdateCenterFocus(+1);
         }
     } else if (m_page == Page::Log) {
-        ScrollLog(move == HomeMoveDirection::Up ? +4 : -4);
+        ScrollLog(move == HomeMoveDirection::Up ? +1 : -1);
     } else {
         return;
     }
@@ -1700,9 +1700,9 @@ void App::HandleKeys(u32 down) {
             m_page = Page::Details;
             m_focus = -1;
         } else if ((down & HidNpadButton_Up) != 0) {
-            ScrollLog(+4);
+            ScrollLog(+1);
         } else if ((down & HidNpadButton_Down) != 0) {
-            ScrollLog(-4);
+            ScrollLog(-1);
         }
         return; /* the log is modal: no tabs, installer shortcut, or unrelated page keys */
     }
