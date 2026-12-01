@@ -177,6 +177,8 @@ private:
     void OpenLogViewer();
     void RenderLog(Surface surface);
     void ScrollLog(int direction);
+    void RefreshLogSwitchState();
+    void ToggleLogSwitch();
     void RenderInstall(Surface surface);
     void RenderUninstall(Surface surface);
     void RenderProgress(Surface surface);
@@ -609,6 +611,7 @@ private:
     std::size_t m_log_max_scroll{0};
     bool m_log_view_enabled{false};
     bool m_log_view_found{false};
+    bool m_log_switch_enabled{false};
     std::string m_log_view_error{};
 
     bool m_allow_dev_manifest{false};

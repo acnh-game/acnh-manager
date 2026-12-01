@@ -169,9 +169,13 @@ constexpr Entry kStrings[] = {
     {"运行日志", "Run log"},  /* PageLogTitle */
     {"没有找到 log.txt", "log.txt was not found"},  /* PageLogMissing */
     {"log.txt 是空的", "log.txt is empty"},  /* PageLogEmpty */
-    {"本次运行未开启日志。在 SD 卡创建 /switch/ACNH-Manager/log-on 后重启本程序即可记录。", "Logging is off for this run. Create /switch/ACNH-Manager/log-on on the SD card, then reopen this app to record it."},  /* PageLogDisabled */
+    {"当前日志没有开启，按 Y 键打开日志。", "Logging is off. Press Y to turn it on."},  /* PageLogDisabled */
+    {"当前日志已经打开，按 Y 键关闭日志。", "Logging is on. Press Y to turn it off."},  /* PageLogEnabledRestart */
+    {"无法切换日志开关: %s", "Could not toggle logging: %s"},  /* PageLogToggleFailed */
     {"无法读取日志: %s", "Could not read the log: %s"},  /* PageLogReadFailed */
     {"上 / 下 查看更早或更新的内容", "Up / Down scrolls to older or newer lines"},  /* PageLogScroll */
+    {"开启日志", "Turn log on"},  /* BtnLogOn */
+    {"关闭日志", "Turn log off"},  /* BtnLogOff */
     {"%d 个文件，已逐个校验", "%d files, each one verified"},  /* ValueInstallRecord */
     {"没有安装记录", "no install record"},  /* ValueNoInstallRecord */
     {"详情", "Details"},  /* TabDetails */

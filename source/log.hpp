@@ -13,7 +13,7 @@
 
 namespace acnh_manager {
 
-/* Whether this run writes the log at all.
+/* Whether this run writes the log.
 
    Each line is one open -> write -> flush -> close per sink, and the file handle is deliberately
    not kept open (an open handle makes the card answer "Device or resource busy" to FTP, which is
@@ -27,8 +27,9 @@ namespace acnh_manager {
        the whole protocol, like the other switch files), so a shipped binary can be debugged on a
        console without rebuilding it, and by default nobody pays 2.2 s for a log nobody reads.
 
-   The decision is made once, at startup (see LogWanted), because the file handle discipline is
-   per line: there is no "turn it on halfway". */
+   Startup uses LogWanted() to choose the initial state.  The log viewer can then toggle the same
+   sinks at runtime through SetEnabled(): enabling appends from that point onward, while disabling
+   closes the sinks immediately.  Startup lines before a later toggle cannot be reconstructed. */
 #ifndef ACNH_DEV_AIDS
 #define ACNH_DEV_AIDS 0
 #endif
@@ -37,9 +38,10 @@ namespace acnh_manager {
    prefix the development switches use, because a *release* build honours this one. */
 inline constexpr const char *kLogSwitchPath = "/switch/ACNH-Manager/log-on";
 
-/* The decision itself, made once at startup (main calls it before opening the log): a development
-   build always writes its log, a release build only when `log-on` sits on the card.  Only the
-   existence of the file matters, never its contents -- the same protocol as the dev switches. */
+/* The initial state used by main: a development build always enables logging, while a release
+   build starts enabled only when `log-on` sits on the card.  The log viewer may enable or disable
+   it later at runtime without a restart.  Only the marker's existence matters, never its
+   contents -- the same protocol as the other switch files. */
 inline bool LogWanted(FsFileSystem &sd) {
 #if ACNH_DEV_AIDS
     (void)sd;
@@ -80,14 +82,18 @@ public:
         if (m_sink_count >= kMaxSinks || path == nullptr) {
             return MAKERESULT(Module_Libnx, LibnxError_BadInput);
         }
-        if (!wanted) {
-            /* Logging is off for this run (see LogWanted): not an error, but nothing is written and
-               no file is created or deleted -- a log.txt another run left behind stays readable
-               instead of being silently truncated to nothing. */
-            return 0;
-        }
         const util::FsPath arg(path);
         Sink &sink = m_sinks[m_sink_count];
+        sink.sd = &sd;
+        std::snprintf(sink.path, sizeof(sink.path), "%s", arg.c_str());
+        if (!wanted) {
+            /* Keep the sink description so the UI can enable logging at runtime.  No file is
+               created or truncated until it is enabled. */
+            sink.offset = 0;
+            sink.open = false;
+            ++m_sink_count;
+            return 0;
+        }
         if (truncate) {
             fsFsDeleteFile(&sd, arg.c_str());
         }
@@ -102,8 +108,6 @@ public:
             fsFileGetSize(&file, &size);
             fsFileClose(&file);
         }
-        sink.sd = &sd;
-        std::snprintf(sink.path, sizeof(sink.path), "%s", arg.c_str());
         sink.offset = size;
         sink.open = true;
         ++m_sink_count;
@@ -112,10 +116,55 @@ public:
 
     ~Log() { Close(); }
 
-    bool Enabled() const { return m_sink_count > 0; }
+    bool Enabled() const {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        for (const Sink &sink : m_sinks) {
+            if (sink.open) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /* Runtime switch used by the log viewer.  Enabling appends to an existing file instead of
+       truncating it; disabling closes every sink without forgetting its path. */
+    Result SetEnabled(bool enabled) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_sink_count == 0) {
+            return MAKERESULT(Module_Libnx, LibnxError_BadInput);
+        }
+        if (!enabled) {
+            for (Sink &sink : m_sinks) {
+                sink.open = false;
+            }
+            return 0;
+        }
+        for (Sink &sink : m_sinks) {
+            if (sink.open) {
+                continue;
+            }
+            const Result rc = fsFsCreateFile(
+                sink.sd, sink.path, 0, 0);
+            if (R_FAILED(rc) && rc != 0x00000402) {
+                return rc;
+            }
+            s64 size = 0;
+            FsFile file{};
+            if (R_SUCCEEDED(fsFsOpenFile(
+                    sink.sd, sink.path, FsOpenMode_Read, &file))) {
+                fsFileGetSize(&file, &size);
+                fsFileClose(&file);
+            }
+            sink.offset = size;
+            sink.failed = false;
+            sink.open = true;
+        }
+        return 0;
+    }
 
     /* The handle is never kept open; this only marks the end. */
     void Close() {
+        std::lock_guard<std::mutex> lock(m_mutex);
         for (Sink &sink : m_sinks) {
             sink.open = false;
         }
@@ -199,7 +248,11 @@ public:
        written when it ends, which is also the only moment it is lost (a crash inside a burst). */
     void BeginBurst() {
         std::lock_guard<std::mutex> lock(m_mutex);
-        if (m_sink_count == 0) {
+        bool any_open = false;
+        for (const Sink &sink : m_sinks) {
+            any_open = any_open || sink.open;
+        }
+        if (!any_open) {
             return; /* nothing is being written in this run: do not even buffer the lines */
         }
         if (m_burst_depth == 0) {
