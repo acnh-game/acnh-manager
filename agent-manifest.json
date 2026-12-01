@@ -50,10 +50,10 @@
     }
   ],
   "manager": {
-    "version": "2.4.1",
-    "url": "https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/nro/acnh-manager-2.4.1.nro",
+    "version": "2.4.2",
+    "url": "https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/nro/acnh-manager-2.4.2.nro",
     "size": 4327565,
-    "sha256": "fed04aee68cf16718ee9476e1cfa6f0e24f986ec5749cc749b58d6453f755b59",
+    "sha256": "5b06d18170e42ededd4109a74e7a0fa56c07ed12a652434545ea88aab0babbdf",
     "changelog": ""
   }
 }
