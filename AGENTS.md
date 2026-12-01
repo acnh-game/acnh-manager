@@ -79,6 +79,9 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   后写入 `packaging/agent/<版本>/`(发布记录,原始文件名,当前发布还含签名证据)与 `data/`
   (bin2s 构建输入,必须带 `.bin` 后缀)。不得手工拷入未校验的二进制;
   发布后跑 `tools/verify-release.py --nro acnh-manager.nro` 核对四处一致。
+  只更新已安装 Manager 能看到的远端 Agent、暂不重建 Manager 时,走
+  `tools/publish-agent-channel.sh`;它保留现有 NRO、发布锁和 `data/`,只新增不可变 Agent
+  发布记录并刷新双签根清单。
   **Manager 只把 Agent 签名、被签名清单覆盖的文件哈希和目标 title/build 当安装门槛；
   Agent 版本、协议、ABI、dirty、build flags 只是元数据**。未来已签名 Agent 不应要求同步升级
   Manager；严格 release 构建策略由 acnh-agent 自己的发布审计执行。

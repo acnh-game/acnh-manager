@@ -205,6 +205,78 @@ class AgentReleaseTests(unittest.TestCase):
             self.assertEqual(result, 0, output.getvalue())
             self.assertIn('"agentReleaseTag": "release-1.16.0"', output.getvalue())
 
+    def test_remote_only_import_leaves_manager_payload_unchanged(self):
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            root = pathlib.Path(temporary_dir)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            (data_dir / "agent_pubkey.bin").write_bytes(b"legacy-test-key")
+            (data_dir / "subsdk9.bin").write_bytes(b"embedded-old-nso")
+            (data_dir / "manifest.bin").write_text("embedded-old-manifest\n")
+            fixture = self._fixture(root)
+            (data_dir / "agent_ed25519_pubkey.bin").write_bytes(fixture["public_key"])
+            npdm = root / "main.npdm"
+            npdm.write_bytes(b"test-npdm")
+            profiles = root / "profiles.json"
+            profiles.write_text(json.dumps({"profiles": [{
+                "id": PROFILE,
+                "titleIdText": TITLE_ID,
+                "buildId": BUILD_ID,
+            }]}), encoding="utf-8")
+            manager = {
+                "version": "2.4.2",
+                "url": "https://gitee.com/acnh-game/acnh-manager/raw/main/"
+                       "packaging/nro/acnh-manager-2.4.2.nro",
+                "size": 123,
+                "sha256": "a" * 64,
+                "changelog": "",
+            }
+            latest = root / "agent-manifest.json"
+            latest.write_text(json.dumps({
+                "schema": 1,
+                "agent": {"version": "1.15.1", "commit": "ca9e7ba7e9ae"},
+                "manager": manager,
+            }), encoding="utf-8")
+
+            spec = importlib.util.spec_from_file_location(
+                "manager_import_agent_release_remote", IMPORTER_PATH)
+            importer = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = importer
+            assert spec.loader is not None
+            spec.loader.exec_module(importer)
+            original_repo_root = importer.REPO_ROOT
+            importer.REPO_ROOT = root
+            try:
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                    result = importer.main([
+                        "--nso", str(fixture["nso"]),
+                        "--npdm", str(npdm),
+                        "--version-json", str(fixture["version_path"]),
+                        "--release-json", str(fixture["manifest"]),
+                        "--release-signature", str(fixture["signature"]),
+                        "--profiles", str(profiles),
+                        "--remote-only",
+                    ])
+            finally:
+                importer.REPO_ROOT = original_repo_root
+            self.assertEqual(result, 0, output.getvalue())
+            self.assertFalse((root / "packaging" / "agent-lock.json").exists())
+            self.assertEqual((data_dir / "subsdk9.bin").read_bytes(),
+                             b"embedded-old-nso")
+            self.assertEqual((data_dir / "manifest.bin").read_text(),
+                             "embedded-old-manifest\n")
+            served = json.loads(latest.read_text())
+            self.assertEqual(served["agent"]["version"], "1.16.0")
+            self.assertEqual(served["agent"]["dirty"], False)
+            self.assertEqual(served["agent"]["buildFlags"], 2)
+            self.assertEqual(served["manager"], manager)
+            record = root / "packaging" / "agent" / "1.16.0"
+            record_manifest = json.loads((record / "manifest.json").read_text())
+            self.assertNotIn("manager", record_manifest)
+            self.assertNotIn("dirty", record_manifest["agent"])
+            self.assertTrue((record / "release.json.sig").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

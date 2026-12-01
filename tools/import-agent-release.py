@@ -12,8 +12,10 @@ Agent versions, protocol versions, ABI numbers and build flags are deliberately 
 treated as install compatibility gates. The release pipeline is responsible for
 deciding which build to sign; Manager installs any package that verifies.
 
-On success it writes five things, all of them assets of this repo, and never touches
-acnh-agent's dist/:
+On success it writes the release record and served manifest, and never touches acnh-agent's
+dist/.  A normal import also updates the embedded payload and release lock; `--remote-only`
+keeps those Manager build inputs unchanged so an already-published Manager can serve a newer
+Agent without a new NRO:
   packaging/agent-lock.json              release lock (version/commit/knobs/hashes/profile
                                            and signed Agent release evidence)
   packaging/agent/<agentVersion>/        release record, original file names kept:
@@ -58,6 +60,7 @@ from agent_release import (
     sha256_of,
     validate_release_evidence,
 )
+from served_manifest import build_served_manifest, with_legacy_agent_compat
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKSPACE = REPO_ROOT.parent.parent
@@ -103,6 +106,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--content-id", default=DEFAULT_CONTENT_ID)
     parser.add_argument("--build-id", default=DEFAULT_BUILD_ID)
     parser.add_argument("--app-min-version", default="0.1.0")
+    parser.add_argument(
+        "--remote-only", action="store_true",
+        help="publish a newer Agent channel without changing the embedded Manager "
+             "payload, Agent lock, data/, or APP_VERSION")
     parser.add_argument("--dry-run", action="store_true", help="run the gate only, write nothing")
     args = parser.parse_args(argv)
 
@@ -216,12 +223,26 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.dry_run:
         print("gate passed (dry run):")
+        if args.remote_only:
+            print("mode: remote Agent channel only (embedded Manager payload is unchanged)")
         print(json.dumps(lock, indent=2))
         return 0
 
+    latest_path = REPO_ROOT / "agent-manifest.json"
+    previous_manager = None
+    if args.remote_only:
+        try:
+            previous_latest = json.loads(latest_path.read_text(encoding="utf-8"))
+            previous_manager = previous_latest.get("manager")
+        except (OSError, ValueError) as error:
+            return fail(f"cannot read the existing served Agent channel: {error}")
+        if not isinstance(previous_manager, dict):
+            return fail("remote-only publishing requires the existing manager self-update object")
+
     lock_path = REPO_ROOT / "packaging" / "agent-lock.json"
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path.write_text(json.dumps(lock, indent=2) + "\n")
+    if not args.remote_only:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path.write_text(json.dumps(lock, indent=2) + "\n")
 
     # (1) Release record: original file names, packaging/agent/<version>/, held by this repo.
     #     The signed Agent manifest and signature sit beside the three installable payloads.
@@ -243,14 +264,15 @@ def main(argv: list[str] | None = None) -> int:
     # (2) Embedded payload: renamed copies of the record above, placed in devkitPro's DATA
     #     directory so bin2s turns them into .rodata symbols at build time.
     data_dir = REPO_ROOT / "data"
-    data_dir.mkdir(parents=True, exist_ok=True)
     payload_files = {
         "subsdk9": data_dir / "subsdk9.bin",
         "main.npdm": data_dir / "main_npdm.bin",
         "acnh-agent.version": data_dir / "acnh_agent_version.bin",
     }
-    for name, path in payload_files.items():
-        shutil.copyfile(record_files[name], path)
+    if not args.remote_only:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        for name, path in payload_files.items():
+            shutil.copyfile(record_files[name], path)
 
     manifest = {
         "schema": 1,
@@ -296,8 +318,8 @@ def main(argv: list[str] | None = None) -> int:
                         "name": "acnh-agent.version",
                         "source": "acnh-agent.version",
                         "target": f"{EXEFS}/acnh-agent.version",
-                        "size": payload_files["acnh-agent.version"].stat().st_size,
-                        "sha256": sha256_of(payload_files["acnh-agent.version"]),
+                        "size": record_files["acnh-agent.version"].stat().st_size,
+                        "sha256": sha256_of(record_files["acnh-agent.version"]),
                         "restart": "none",
                     },
                 ],
@@ -307,23 +329,30 @@ def main(argv: list[str] | None = None) -> int:
     # The record keeps the original file name; the embedded copy is renamed manifest.bin.
     manifest_text = json.dumps(manifest, indent=2) + "\n"
     (record_dir / "manifest.json").write_text(manifest_text)
-    manifest_path = data_dir / "manifest.bin"
-    manifest_path.write_text(manifest_text)
-    # "Which release is current": the update check fetches this copy from `main`, so a new
-    # import is what makes the app notice a newer agent.
-    latest_path = REPO_ROOT / "agent-manifest.json"
-    latest_path.write_text(manifest_text)
+    if args.remote_only:
+        served = build_served_manifest(manifest, previous_manager)
+        latest_path.write_text(json.dumps(served, indent=2) + "\n")
+        manifest_path = None
+    else:
+        manifest_path = data_dir / "manifest.bin"
+        manifest_path.write_text(manifest_text)
+        # The release pipeline adds Manager self-update and the legacy view before signing.
+        latest_path.write_text(json.dumps(with_legacy_agent_compat(manifest), indent=2) + "\n")
 
     print(f"imported agent {agent_version} (commit {release_identity['commit']})")
-    print(f"  lock:    {lock_path.relative_to(REPO_ROOT)}")
+    if args.remote_only:
+        print("  mode:    remote Agent channel only; embedded Manager payload is unchanged")
+    else:
+        print(f"  lock:    {lock_path.relative_to(REPO_ROOT)}")
     print(f"  record:  {record_dir.relative_to(REPO_ROOT)}/ "
           f"(subsdk9 / main.npdm / acnh-agent.version / manifest.json / "
           f"release.json / release.json.sig)")
-    for name, path in payload_files.items():
-        print(f"  payload: {path.relative_to(REPO_ROOT)}  ({name}, "
-              f"{path.stat().st_size} B)")
-    print(f"  manifest: {manifest_path.relative_to(REPO_ROOT)} "
-          f"({manifest_path.stat().st_size} B)")
+    if not args.remote_only:
+        for name, path in payload_files.items():
+            print(f"  payload: {path.relative_to(REPO_ROOT)}  ({name}, "
+                  f"{path.stat().st_size} B)")
+        print(f"  manifest: {manifest_path.relative_to(REPO_ROOT)} "
+              f"({manifest_path.stat().st_size} B)")
     print(f"  latest:   {latest_path.relative_to(REPO_ROOT)} (fetched by the in-app update check)")
     print(f"  nso sha256={nso_sha[:16]}…  npdm sha256={npdm_sha[:16]}…")
     return 0

@@ -157,7 +157,27 @@ agent-manifest.json.ed25519.sig    Ed25519 签名(当前客户端强制验证)
 `buildFlags=262`)。新导入必须带签名证据；Agent 自身是否属于正式构建由 Agent 发布
 审计保证，Manager 不再把锁里的版本或功能位作为安装兼容门槛。
 
-### 2.1 旧 Manager 的清单兼容层
+### 2.1 只发布远端 Agent 更新通道
+
+已安装的当前 Manager 能直接安装经过验签的新 Agent；不需要为了每个 Agent 补丁同步发布新
+Manager NRO。只更新远端通道时使用：
+
+```bash
+./tools/publish-agent-channel.sh
+```
+
+该流程要求 Manager 与 Agent 工作树都干净，Agent HEAD 带正式 release tag，且
+`dist/acnh-3.0.3-verified/` 是同一版本的已签名产物。它派生 `main.npdm`，通过
+`import-agent-release.py --remote-only` 写入 `packaging/agent/<新版本>/` 和根
+`agent-manifest.json`，保留当前 `manager` 自更新对象及旧 Manager 需要的兼容字段，然后双签并
+验证现有 NRO 内嵌的旧 Agent 仍与 `agent-lock.json`、`data/` 一致。
+
+这条路径**不修改** `APP_VERSION`、`packaging/agent-lock.json`、`data/`、现有
+`packaging/nro/acnh-manager-<APP_VERSION>.nro` 或指南页兜底 payload。新安装或离线回退仍使用
+Manager NRO 内嵌的旧 Agent；联网更新中心会看到新 Agent 并执行正常的下载、逐文件校验与安装。
+提交并双远端推送新发布记录、根清单和两份签名后，更新才真正上线。
+
+### 2.2 旧 Manager 的清单兼容层
 
 Manager 2.3.2 仍强制要求根清单的 `agent` 对象同时包含 `dirty` 和 `buildFlags`，
 并且只接受旧发布标志 `buildFlags=2`。为了让这些已安装版本仍能看到 Manager 2.4.x

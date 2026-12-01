@@ -47,8 +47,10 @@ from agent_release import (
     load_json,
     sha256_of,
     validate_lock_evidence,
+    validate_release_evidence,
 )
 from release_paths import nro_url
+from served_manifest import LEGACY_AGENT_COMPAT, strip_legacy_agent_compat
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_LOCK = REPO_ROOT / "packaging" / "agent-lock.json"
@@ -63,11 +65,6 @@ PAYLOAD_MAP = {
 
 ED25519_DOMAIN = b"ACNH-MANAGER-MANIFEST-v1\0"
 ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
-LEGACY_AGENT_COMPAT = {
-    "dirty": False,
-    "buildFlags": 2,
-}
-
 # The NRO build stamp looks like "2026-09-17T05:17:20Z+68b71a2-dirty+src:445e4876"
 # (see tools/build.sh): UTC time + this repo's commit + [-dirty] + 8 hex chars of the
 # source/ tree hash.
@@ -98,34 +95,6 @@ def source_tree_hash(repo: pathlib.Path) -> str:
     rels.sort()
     lines = "".join(f"{sha256_of(repo / rel)}  {rel}\n" for rel in rels)
     return hashlib.sha256(lines.encode()).hexdigest()[:8]
-
-
-def strip_legacy_agent_compat(served_agent: object, canonical_agent: object):
-    """Return a canonical-equivalent agent object and its legacy overlay.
-
-    Manager <=2.3.2 requires `dirty` and `buildFlags` and only knows the old
-    semantic-hook-only release flag. The root manifest may carry that one
-    compatibility view while the release record keeps the real 0x106 flags.
-    """
-    if not isinstance(served_agent, dict) or not isinstance(canonical_agent, dict):
-        return served_agent, {}, False
-    normalized = dict(served_agent)
-    overlay = {
-        key: normalized[key]
-        for key in LEGACY_AGENT_COMPAT
-        if key in normalized and key not in canonical_agent
-    }
-    if not overlay:
-        return normalized, {}, True
-    exact_types = (
-        type(overlay.get("dirty")) is bool and
-        type(overlay.get("buildFlags")) is int
-    )
-    if not exact_types or overlay != LEGACY_AGENT_COMPAT:
-        return dict(served_agent), overlay, False
-    for key in LEGACY_AGENT_COMPAT:
-        normalized.pop(key)
-    return normalized, overlay, True
 
 
 def app_version() -> str:
@@ -206,6 +175,94 @@ def check_manifest_signature(report: Report) -> None:
         ], capture_output=True)
         detail = (result.stdout + result.stderr).decode("utf-8", "replace").strip()
         report.check(result.returncode == 0, "the Ed25519 signature verifies", detail)
+
+
+def check_published_agent(report: Report, canonical: dict) -> None:
+    """Verify a served Agent that is newer than the payload embedded in this NRO."""
+    print("\n[3b] served Agent channel")
+    agent = canonical.get("agent")
+    games = canonical.get("games")
+    if not report.check(isinstance(agent, dict), "served Agent metadata is an object"):
+        return
+    version = agent.get("version")
+    if not report.check(isinstance(version, str) and version,
+                        "served Agent version is a non-empty string"):
+        return
+    base_url = canonical.get("baseUrl")
+    expected_base = (
+        "https://gitee.com/acnh-game/acnh-manager/raw/main/"
+        f"packaging/agent/{version}/"
+    )
+    if not report.check(base_url == expected_base,
+                        "served Agent baseUrl is the versioned Gitee raw path",
+                        f"actual {base_url!r}"):
+        return
+    record_dir = REPO_ROOT / "packaging" / "agent" / version
+    record_manifest = record_dir / "manifest.json"
+    if not report.check(record_manifest.is_file(),
+                        f"served Agent record exists: {show(record_manifest)}"):
+        return
+    try:
+        record = json.loads(record_manifest.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        report.check(False, "served Agent record manifest is valid JSON", str(error))
+        return
+    report.check(record == canonical,
+                 "served Agent manifest equals its immutable release record")
+
+    if not report.check(isinstance(games, list) and games,
+                        "served Agent manifest lists at least one game"):
+        return
+    valid_games = [game for game in games if isinstance(game, dict)]
+    if not report.check(valid_games,
+                        "served Agent manifest game entries are objects"):
+        return
+    entries = {}
+    for game in valid_games:
+        if isinstance(game.get("files"), list):
+            entries.update({
+                entry.get("name"): entry
+                for entry in game["files"]
+                if isinstance(entry, dict) and isinstance(entry.get("name"), str)
+            })
+    for name in PAYLOAD_MAP:
+        path = record_dir / name
+        entry = entries.get(name)
+        if not report.check(path.is_file(), f"served Agent file exists: {name}"):
+            continue
+        if not report.check(isinstance(entry, dict),
+                            f"served Agent manifest records {name}"):
+            continue
+        report.check(path.stat().st_size == entry.get("size"),
+                     f"served Agent {name} size matches the manifest")
+        report.check(sha256_of(path) == str(entry.get("sha256", "")).lower(),
+                     f"served Agent {name} hash matches the manifest")
+
+    version_path = record_dir / "acnh-agent.version"
+    release_path = record_dir / "release.json"
+    signature_path = record_dir / "release.json.sig"
+    public_key_path = REPO_ROOT / "data" / "agent_ed25519_pubkey.bin"
+    if not all(path.is_file() for path in (
+            version_path, record_dir / "subsdk9", release_path, signature_path,
+            public_key_path)):
+        report.check(False, "served Agent release evidence files are complete")
+        return
+    try:
+        release = json.loads(release_path.read_text(encoding="utf-8"))
+        first_game = valid_games[0]
+        identity = validate_release_evidence(
+            release, version_path, record_dir / "subsdk9",
+            release_path, signature_path, public_key_path.read_bytes(),
+            str(first_game.get("titleId", "")),
+            str(first_game.get("buildId", "")),
+        )
+    except (OSError, json.JSONDecodeError, ReleaseEvidenceError) as error:
+        report.check(False, "served Agent signed release evidence is valid", str(error))
+    else:
+        report.check(True, "served Agent signed release evidence is valid")
+        report.check(agent.get("version") == identity["agentVersion"] and
+                     agent.get("commit") == identity["commit"],
+                     "served Agent metadata matches the signed release")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -331,9 +388,9 @@ def main(argv: list[str] | None = None) -> int:
     report.check((args.data / "manifest.bin").read_bytes() ==
                  (record_dir / "manifest.json").read_bytes(),
                  "manifest.bin equals the record's manifest.json")
-    # The update check fetches the repo root copy over Gitee's raw endpoint, so a stale copy
-    # there would quietly tell every player about the wrong release.  It may carry one extra
-    # signed `manager` object for self-update; every agent/game field must still equal the record.
+    # The update check fetches the repo root copy over Gitee's raw endpoint.  It may publish a
+    # newer Agent than the payload embedded in this Manager, so verify that immutable remote
+    # record separately while keeping data/ and the NRO bound to the embedded release lock.
     latest = REPO_ROOT / "agent-manifest.json"
     latest_json = None
     latest_error = ""
@@ -355,8 +412,13 @@ def main(argv: list[str] | None = None) -> int:
                 "served manifest uses only the approved legacy Agent compatibility fields",
                 f"overlay={legacy_overlay!r}")
             served_without_manager["agent"] = served_agent
-        report.check(served_without_manager == manifest,
-                     "served manifest agent/game fields equal the release record")
+        if served_without_manager == manifest:
+            report.check(True,
+                         "served manifest agent/game fields equal the embedded release record")
+        else:
+            report.check(True,
+                         "served manifest advertises a distinct Agent release channel")
+            check_published_agent(report, served_without_manager)
         if manager_entry is not None:
             manager_version = manager_entry.get("version")
             url = manager_entry.get("url", "")

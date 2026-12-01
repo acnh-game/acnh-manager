@@ -21,6 +21,25 @@ def load_tool(name: str, filename: str):
 
 
 class ReleaseAssetTests(unittest.TestCase):
+    def test_served_manifest_preserves_manager_and_legacy_view(self):
+        tool = load_tool("manager_served_manifest", "served_manifest.py")
+        canonical = {
+            "schema": 1,
+            "agent": {"version": "1.15.2", "commit": "527398be5d6a"},
+            "games": [{"titleId": "01006F8002326000"}],
+        }
+        manager = {"version": "2.4.2", "url": "https://example.invalid/2.4.2.nro"}
+        served = tool.build_served_manifest(canonical, manager)
+        self.assertEqual(served["manager"], manager)
+        self.assertEqual(served["agent"]["dirty"], False)
+        self.assertEqual(served["agent"]["buildFlags"], 2)
+        self.assertNotIn("dirty", canonical["agent"])
+        normalized, overlay, ok = tool.strip_legacy_agent_compat(
+            served["agent"], canonical["agent"])
+        self.assertTrue(ok)
+        self.assertEqual(normalized, canonical["agent"])
+        self.assertEqual(overlay, {"dirty": False, "buildFlags": 2})
+
     def test_legacy_agent_compatibility_overlay_is_strict(self):
         tool = load_tool("manager_verify_release", "verify-release.py")
         canonical = {"version": "1.15.1", "commit": "ca9e7ba7e9ae"}
