@@ -11,6 +11,7 @@ import urllib.error
 import urllib.request
 
 from release_paths import RAW_ROOT, nro_url
+from served_manifest import strip_legacy_agent_compat
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -58,15 +59,78 @@ def list_field(value: dict, name: str) -> list:
     return field if isinstance(field, list) else []
 
 
+def check_remote_agent_channel(report: "Report", manifest: dict, lock: dict) -> None:
+    remote_agent = object_field(manifest, "agent")
+    version = remote_agent.get("version")
+    commit = remote_agent.get("commit")
+    embedded = (
+        version == lock.get("agentVersion") and
+        commit == lock.get("commit")
+    )
+    if embedded:
+        report.check(True, "manifest Agent matches the embedded release lock")
+        return
+
+    record_path = REPO_ROOT / "packaging" / "agent" / str(version) / "manifest.json"
+    record = None
+    if record_path.is_file():
+        try:
+            record = json.loads(record_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            record = None
+    if not report.check(isinstance(record, dict),
+                        f"remote Agent {version} has a published release record"):
+        return
+    served = dict(manifest)
+    served.pop("manager", None)
+    served_agent, overlay, overlay_ok = strip_legacy_agent_compat(
+        served.get("agent"), record.get("agent"))
+    report.check(overlay_ok,
+                 "remote Agent uses only the approved legacy compatibility fields")
+    served["agent"] = served_agent
+    report.check(served == record,
+                 "remote Agent manifest matches its immutable release record")
+
+    base_url = manifest.get("baseUrl")
+    expected_base = (
+        f"{RAW_ROOT}packaging/agent/{version}/"
+    )
+    if not report.check(base_url == expected_base,
+                        "remote Agent baseUrl is the versioned Gitee raw path"):
+        return
+    entries = {}
+    for game in list_field(manifest, "games"):
+        if not isinstance(game, dict):
+            continue
+        for entry in list_field(game, "files"):
+            if isinstance(entry, dict) and isinstance(entry.get("name"), str):
+                entries[entry["name"]] = entry
+    for name in ("subsdk9", "main.npdm", "acnh-agent.version"):
+        entry = entries.get(name)
+        if not report.check(isinstance(entry, dict),
+                            f"remote Agent manifest records {name}"):
+            continue
+        source = entry.get("source")
+        if not report.check(isinstance(source, str) and source,
+                            f"remote Agent {name} has a source path"):
+            continue
+        payload = fetch(base_url + source, MAX_NRO)
+        report.check(len(payload) == entry.get("size"),
+                     f"remote Agent {name} size matches")
+        report.check(sha256_of(payload) == str(entry.get("sha256", "")).lower(),
+                     f"remote Agent {name} hash matches")
+
+
 class Report:
     def __init__(self) -> None:
         self.failures: list[str] = []
 
-    def check(self, ok: bool, label: str, detail: str = "") -> None:
+    def check(self, ok: bool, label: str, detail: str = "") -> bool:
         print(f"  {'ok  ' if ok else 'FAIL'} {label}"
               + (f" — {detail}" if not ok and detail else ""))
         if not ok:
             self.failures.append(label)
+        return ok
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -94,13 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         report.check(sha256_of(release) == expected_hash,
                      "versioned NRO matches the local release")
         manifest = fetch_json(RAW_ROOT + "agent-manifest.json")
-        remote_agent = object_field(manifest, "agent")
-        report.check(remote_agent.get("version") == lock.get("agentVersion"),
-                     "manifest Agent version matches the release lock",
-                     f"remote={remote_agent.get('version')} "
-                     f"lock={lock.get('agentVersion')}")
-        report.check(remote_agent.get("commit") == lock.get("commit"),
-                     "manifest Agent commit matches the release lock")
+        check_remote_agent_channel(report, manifest, lock)
         manager = manifest.get("manager")
         report.check(isinstance(manager, dict), "manifest carries a manager object")
         if isinstance(manager, dict):
