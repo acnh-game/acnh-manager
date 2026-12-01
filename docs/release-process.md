@@ -157,6 +157,11 @@ agent-manifest.json.ed25519.sig    Ed25519 签名(当前客户端强制验证)
 `buildFlags=262`)。新导入必须带签名证据；Agent 自身是否属于正式构建由 Agent 发布
 审计保证，Manager 不再把锁里的版本或功能位作为安装兼容门槛。
 
+当前 `agent-manifest.json` 的远端 Agent 通道已发布 `1.15.2`
+(commit `527398be5d6a`, tag `release-1.15.2`)，但 Manager 2.4.2 的离线内嵌
+payload 与发布锁仍为 `1.15.1`。这是有意设计的双轨状态：联网更新可安装新 Agent，
+无网络时仍使用 NRO 自带且已验证的旧 Agent。
+
 ### 2.1 只发布远端 Agent 更新通道
 
 已安装的当前 Manager 能直接安装经过验签的新 Agent；不需要为了每个 Agent 补丁同步发布新
