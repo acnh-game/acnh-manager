@@ -275,7 +275,7 @@ constexpr int kFooterHeight = 44;
 constexpr int kMargin = 40;
 constexpr int kCardGap = 18;
 constexpr int kLogHeaderHeight = 48;
-constexpr int kLogFontSize = 16;
+constexpr int kLogFontSize = 14;
 /* Card layout: header height, horizontal padding, distance from the body to the bottom
    border, label column width, row gap.  Card height is measured from the content (see
    RowsHeight); when a page does not fit, the row gap tightens first and clipping is the
@@ -1804,10 +1804,11 @@ void App::HandleKeys(u32 down) {
                 m_focus = acnh_manager::ui::MoveFocus(
                     focusable, m_focus, 0, move == HomeMoveDirection::Up ? -1 : +1);
             } else if ((down & HidNpadButton_A) != 0) {
-                /* The only switchable row today is the language (the same action a tap on the
-                   row uses); the dev manifest toggle is a development aid and stays on Y. */
+                /* A operates the focused details row. */
                 ActivateAction(m_focus);
             } else if ((down & HidNpadButton_Y) != 0) {
+                OpenLogViewer();
+            } else if ((down & HidNpadButton_ZL) != 0) {
                 m_allow_dev_manifest = !m_allow_dev_manifest;
                 Collect();
             }
@@ -3670,7 +3671,7 @@ void App::RenderDetails(Surface surface) {
                       (log_prefix.empty() ? 0 : row_gap);
     m_actions.push_back(
         {kActionViewLog, Rect{kMargin, log_y, width, row_height + kRowGap}, true, true});
-    DrawKeyBadge(page, m_font, kMargin + width - 34, log_y + row_height / 2 + 4, 15, "A",
+    DrawKeyBadge(page, m_font, kMargin + width - 34, log_y + row_height / 2 + 4, 15, "Y",
                  kBorder, kText);
 }
 
