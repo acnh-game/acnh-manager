@@ -137,11 +137,12 @@ private:
     void EnterUpdateCenter();
     void RenderUpdateCenter(Surface surface);
     void MoveUpdateCenterFocus(int direction);
+    UpdateCompletion ManagerUpdateCompletion() const;
+    int ManagerUpdateBottomAction() const;
     bool ManagerUpdateAvailable() const;
     void StartManagerUpdate();
     void PollManagerUpdate();
     void ApplyManagerDownload(net::HttpResult result);
-    bool ManagerRestartSupported() const;
     void RequestManagerRestart();
     /* Details page: the raw outcome, for when someone needs to know what actually happened. */
     std::string UpdateDetailText() const;
@@ -177,6 +178,7 @@ private:
     void OpenLogViewer();
     void RenderLog(Surface surface);
     void ScrollLog(int direction);
+    void ClearCurrentLog();
     void RefreshLogSwitchState();
     void EnableLogSwitch();
     void DisableLogSwitch();
@@ -653,7 +655,6 @@ private:
     bool m_manager_update_running{false};
     std::string m_manager_update_error{};
     std::string m_manager_installed_version{};
-    bool m_manager_restart_unavailable{false};
     /* Log every drawing stage of the first frame, so a crash points at one of them. */
     int m_trace_frames{1};
     /* First-frame stage pauses (when dev-pause exists): wait for + after each stage. */

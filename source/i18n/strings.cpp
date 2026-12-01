@@ -72,9 +72,10 @@ constexpr Entry kStrings[] = {
     {"更新", "Update"},  /* UpdateAction */
     {"正在下载更新…", "Downloading update…"},  /* UpdateDownloading */
     {"更新失败: %s", "Update failed: %s"},  /* UpdateDownloadFailed */
-    {"更新完成,可立即重启", "Updated - ready to restart"},  /* UpdateRestartRequired */
-    {"更新完成,请退出后重新打开", "Updated - exit and reopen the app"},  /* UpdateRestartManual */
-    {"立即重启", "Restart now"},  /* UpdateRestartNow */
+    {"更新完成，可立即重启本程序", "Updated - ready to restart this app"},  /* UpdateRestartRequired */
+    {"更新完成，请退出本程序，再从相册重新打开", "Updated - exit this app, then reopen it from the album"},  /* UpdateRestartManual */
+    {"立即重启本程序", "Restart this app now"},  /* UpdateRestartNow */
+    {"退出后，从相册打开新版吧", "Exit, then open the new version from the album"},  /* UpdateExitNow */
     {"重新检查", "Check again"},  /* UpdateRecheck */
     {"%d 项更新可用", "%d updates available"},  /* UpdateSummaryAvailable */
     {"全部已是最新", "Everything is up to date"},  /* UpdateSummaryCurrent */
@@ -176,6 +177,7 @@ constexpr Entry kStrings[] = {
     {"上 / 下 查看更早或更新的内容", "Up / Down scrolls to older or newer lines"},  /* PageLogScroll */
     {"开启日志", "Turn log on"},  /* BtnLogOn */
     {"关闭日志", "Turn log off"},  /* BtnLogOff */
+    {"清空当前日志", "Clear current log"},  /* BtnLogClear */
     {"%d 个文件，已逐个校验", "%d files, each one verified"},  /* ValueInstallRecord */
     {"没有安装记录", "no install record"},  /* ValueNoInstallRecord */
     {"详情", "Details"},  /* TabDetails */

@@ -330,6 +330,8 @@ constexpr int kActionUpdateRestart = 34;   /* Update Center: relaunch the instal
 constexpr int kActionViewLog = 35;         /* Details: open the read-only run log */
 constexpr int kActionLogEnable = 36;       /* Log page: enable runtime logging (Y) */
 constexpr int kActionLogDisable = 37;      /* Log page: disable runtime logging (X) */
+constexpr int kActionUpdateExit = 38;      /* Update Center: exit applet to HOME */
+constexpr int kActionLogClear = 39;        /* Log page: truncate the current log file (-) */
 
 constexpr bool IsHomeFocusAction(int id) {
     return id == kActionPrimary || id == kActionCheckUpdate || id == kActionUninstall ||
@@ -1248,10 +1250,8 @@ void App::EnterUpdateCenter() {
 }
 
 void App::MoveUpdateCenterFocus(int direction) {
-    const int regular_ids[] = {kActionUpdateAgent, kActionUpdateManager, kActionUpdateRecheck};
-    const int restart_ids[] = {kActionUpdateAgent, kActionUpdateManager, kActionUpdateRestart};
-    const bool restart = !m_manager_installed_version.empty() && ManagerRestartSupported();
-    const int *ids = restart ? restart_ids : regular_ids;
+    const int ids[] = {kActionUpdateAgent, kActionUpdateManager,
+                       ManagerUpdateBottomAction()};
     const int count = 3;
     int current = -1;
     for (int i = 0; i < count; ++i) {
@@ -1287,7 +1287,6 @@ void App::StartManagerUpdate() {
     }
     const manifest::ManagerRelease &release = m_remote_manifest.manager;
     m_manager_update_error.clear();
-    m_manager_restart_unavailable = false;
     const std::string start_error =
         m_manager_task.Start(release.url, static_cast<std::size_t>(release.size), 120);
     m_manager_update_running = m_manager_task.Running();
@@ -1361,43 +1360,33 @@ void App::ApplyManagerDownload(net::HttpResult result) {
     }
     m_manager_installed_version = release.version;
     m_manager_update_error.clear();
-    m_manager_restart_unavailable = false;
     Trace("manager update: %s installed; restart the app to run it", release.version.c_str());
 }
 
-bool App::ManagerRestartSupported() const {
-    if (m_manager_installed_version.empty() || m_manager_restart_unavailable) {
-        return false;
+UpdateCompletion App::ManagerUpdateCompletion() const {
+    return DecideUpdateCompletion(!m_manager_installed_version.empty(),
+                                  m_startup.shortcut_application);
+}
+
+int App::ManagerUpdateBottomAction() const {
+    switch (ManagerUpdateCompletion()) {
+        case UpdateCompletion::RestartApplication:
+            return kActionUpdateRestart;
+        case UpdateCompletion::ExitApp:
+            return kActionUpdateExit;
+        case UpdateCompletion::None:
+            return kActionUpdateRecheck;
     }
-    const bool application_mode =
-        m_report.applet_type == AppletType_Application && hosversionAtLeast(5, 0, 0);
-    return DecideUpdateRestart(application_mode, envHasNextLoad()) != RestartRequest::None;
+    return kActionUpdateRecheck;
 }
 
 void App::RequestManagerRestart() {
-    if (!ManagerRestartSupported()) {
+    if (ManagerUpdateCompletion() != UpdateCompletion::RestartApplication) {
         return;
     }
-    const bool application_mode =
-        m_report.applet_type == AppletType_Application && hosversionAtLeast(5, 0, 0);
-    const RestartRequest request =
-        DecideUpdateRestart(application_mode, envHasNextLoad());
-    if (request == RestartRequest::Application) {
-        m_restart_request = RestartRequest::Application;
-        m_should_exit = true;
-        Trace("restart: requested through the application relaunch path");
-        return;
-    }
-    if (request == RestartRequest::ChainLoad) {
-        if (env::SetNextLoadToStandard()) {
-            m_restart_request = RestartRequest::ChainLoad;
-            m_should_exit = true;
-            Trace("restart: next load set to the standard NRO");
-        } else {
-            m_manager_restart_unavailable = true;
-            Trace("restart: this hbl host cannot chain-load the standard NRO");
-        }
-    }
+    m_restart_request = RestartRequest::Application;
+    m_should_exit = true;
+    Trace("restart: requested through the HOME Menu shortcut application path");
 }
 
 /* Details page: the raw outcome, so "it failed" always comes with what actually happened. */
@@ -1705,6 +1694,8 @@ void App::HandleKeys(u32 down) {
             EnableLogSwitch();
         } else if ((down & HidNpadButton_X) != 0) {
             DisableLogSwitch();
+        } else if ((down & HidNpadButton_Minus) != 0) {
+            ClearCurrentLog();
         } else if ((down & HidNpadButton_Up) != 0) {
             ScrollLog(+1);
         } else if ((down & HidNpadButton_Down) != 0) {
@@ -2003,6 +1994,12 @@ void App::ActivateAction(int id) {
                 RequestManagerRestart();
                 return;
             }
+            if (id == kActionUpdateExit &&
+                ManagerUpdateCompletion() == UpdateCompletion::ExitApp) {
+                Trace("update: exiting after the Manager replacement");
+                m_should_exit = true;
+                return;
+            }
             break;
         case Page::Uninstall:
             if (id == kActionPrimary) {
@@ -2042,6 +2039,10 @@ void App::ActivateAction(int id) {
             }
             if (id == kActionLogDisable) {
                 DisableLogSwitch();
+                return;
+            }
+            if (id == kActionLogClear) {
+                ClearCurrentLog();
                 return;
             }
             if (id == kActionFooterBack) {
@@ -2472,7 +2473,7 @@ void App::AddChromeActions(int surface_width, int surface_height) {
     }
     if (m_page == Page::Log) {
         /* The log is modal: no visible tabs means no invisible tab hit targets.  B remains the
-           page's leave control; Y toggles logging. */
+           page's leave control; Y toggles logging and - clears the current file. */
         const int y = surface_height - kLogFooterHeight;
         const int back_width = m_font.Measure(Tr(i18n::StringId::LabelBack), kFontSmall);
         m_actions.push_back(
@@ -2484,6 +2485,11 @@ void App::AddChromeActions(int surface_width, int surface_height) {
         m_actions.push_back(
             {m_log_switch_enabled ? kActionLogDisable : kActionLogEnable,
              Rect{130, y, 58 + toggle_width, kLogFooterHeight}, true});
+        const char *clear = Tr(i18n::StringId::BtnLogClear);
+        const int clear_width = m_font.Measure(clear, kFontSmall);
+        const int clear_x = 166 + toggle_width + 24;
+        m_actions.push_back(
+            {kActionLogClear, Rect{clear_x, y, 58 + clear_width, kLogFooterHeight}, true});
         return;
     }
     /* The installer page hides the tabs and shows the two storage blocks instead; those blocks are
@@ -2571,7 +2577,16 @@ void App::RenderFooter(Surface surface) {
         m_font.Draw(surface, 166, y + 8, kFontSmall, kSubtle,
                     Tr(m_log_switch_enabled ? i18n::StringId::BtnLogOff
                                             : i18n::StringId::BtnLogOn));
-        m_font.Draw(surface, 360, y + 8, kFontSmall, kSubtle,
+        const char *toggle =
+            Tr(m_log_switch_enabled ? i18n::StringId::BtnLogOff
+                                    : i18n::StringId::BtnLogOn);
+        const int clear_x = 166 + m_font.Measure(toggle, kFontSmall) + 24;
+        FillRoundedRect(surface, clear_x, y + 4, 26, 26, 13, kBorder);
+        m_font.DrawBold(surface, clear_x + 8, y + 7, kFontSmall, kText, "-");
+        m_font.Draw(surface, clear_x + 36, y + 8, kFontSmall, kSubtle,
+                    Tr(i18n::StringId::BtnLogClear));
+        const int clear_width = m_font.Measure(Tr(i18n::StringId::BtnLogClear), kFontSmall);
+        m_font.Draw(surface, clear_x + 36 + clear_width + 24, y + 8, kFontSmall, kSubtle,
                     Tr(i18n::StringId::PageLogScroll));
         return;
     }
@@ -3310,7 +3325,10 @@ void App::RenderUpdateCenter(Surface surface) {
     const bool manager_update = ManagerUpdateAvailable();
     const bool manager_path_ok = env::IsStandardNroPath(m_startup.current_path);
     const bool manager_ready = !m_manager_installed_version.empty();
-    const bool restart_supported = manager_ready && ManagerRestartSupported();
+    const UpdateCompletion completion = ManagerUpdateCompletion();
+    const bool restart_supported =
+        completion == UpdateCompletion::RestartApplication;
+    const bool exit_supported = completion == UpdateCompletion::ExitApp;
     const bool manager_known =
         m_have_remote_manifest && m_remote_manifest.manager.present;
     const bool agent_action_enabled =
@@ -3319,10 +3337,9 @@ void App::RenderUpdateCenter(Surface surface) {
         manager_update && manager_path_ok && !checking && !check_failed &&
         !m_manager_update_running;
     const bool recheck_enabled = !checking && !m_manager_update_running;
-    const int bottom_action =
-        restart_supported ? kActionUpdateRestart : kActionUpdateRecheck;
+    const int bottom_action = ManagerUpdateBottomAction();
     const bool bottom_enabled =
-        restart_supported || recheck_enabled;
+        restart_supported || exit_supported || recheck_enabled;
     const bool focus_valid =
         (m_focus == kActionUpdateAgent && agent_action_enabled) ||
         (m_focus == kActionUpdateManager && manager_action_enabled) ||
@@ -3483,10 +3500,16 @@ void App::RenderUpdateCenter(Surface surface) {
         DrawKeyBadge(surface, m_font, kMargin + 42, bottom_y + bottom_h / 2, 20, "A",
                      kOnHeader, kHeader);
     }
-    const char *bottom_label =
-        restart_supported ? Tr(i18n::StringId::UpdateRestartNow)
-                          : (checking ? Tr(i18n::StringId::SubUpdateChecking)
-                                      : Tr(i18n::StringId::UpdateRecheck));
+    const char *bottom_label = nullptr;
+    if (restart_supported) {
+        bottom_label = Tr(i18n::StringId::UpdateRestartNow);
+    } else if (exit_supported) {
+        bottom_label = Tr(i18n::StringId::UpdateExitNow);
+    } else {
+        bottom_label =
+            checking ? Tr(i18n::StringId::SubUpdateChecking)
+                     : Tr(i18n::StringId::UpdateRecheck);
+    }
     const int bottom_label_width = m_font.Measure(bottom_label, kFontBody);
     if (checking) {
         DrawSpinner(surface, kMargin + 42, bottom_y + bottom_h / 2, 13, kHeader);
@@ -3779,6 +3802,58 @@ void App::OpenLogViewer() {
 void App::ScrollLog(int direction) {
     m_log_scroll =
         acnh_manager::ui::MoveLogScroll(m_log_scroll, m_log_max_scroll, direction);
+}
+
+void App::ClearCurrentLog() {
+    m_log_view_error.clear();
+    if (m_sd == nullptr) {
+        m_log_view_error = Tr(i18n::StringId::ResultRelinkHint);
+        return;
+    }
+
+    const bool was_enabled = m_log != nullptr && m_log->Enabled();
+    if (m_log != nullptr) {
+        const Result close_rc = m_log->SetEnabled(false);
+        if (R_FAILED(close_rc)) {
+            char error[96];
+            std::snprintf(error, sizeof(error), "close log sink rc=0x%08X",
+                          static_cast<unsigned>(close_rc));
+            m_log_view_error = error;
+            return;
+        }
+    }
+
+    const util::FsPath path("/switch/ACNH-Manager/log.txt");
+    const Result delete_rc = fsFsDeleteFile(m_sd, path.c_str());
+    if (R_FAILED(delete_rc) && delete_rc != 0x00000202) {
+        if (was_enabled) {
+            (void)m_log->SetEnabled(true);
+        }
+        char error[96];
+        std::snprintf(error, sizeof(error), "delete log.txt rc=0x%08X",
+                      static_cast<unsigned>(delete_rc));
+        m_log_view_error = error;
+        return;
+    }
+
+    if (was_enabled) {
+        const Result reopen_rc = m_log->SetEnabled(true);
+        if (R_FAILED(reopen_rc)) {
+            char error[96];
+            std::snprintf(error, sizeof(error), "reopen log sink rc=0x%08X",
+                          static_cast<unsigned>(reopen_rc));
+            m_log_view_error = error;
+            m_log_view_enabled = false;
+            m_log_view_found = false;
+            return;
+        }
+    }
+
+    m_log_lines.clear();
+    m_log_scroll = 0;
+    m_log_max_scroll = 0;
+    m_log_view_enabled = m_log != nullptr && m_log->Enabled();
+    m_log_view_found = was_enabled;
 }
 
 void App::RefreshLogSwitchState() {

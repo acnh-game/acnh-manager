@@ -11,6 +11,6 @@ dist/
 .DS_Store
 __pycache__/
 *.pyc
-tests/host-tests
+tests/host-tests*
 tests/*.o
 *.dSYM/

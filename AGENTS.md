@@ -275,6 +275,7 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
 | `docs/release-process.md` | 发布流程:导入门控、商店打包、上架与 Gitee 托管地址(发布前必读) |
 | `docs/release-notes-2.4.3.md` | ACNH-Manager 2.4.3 发布说明：内嵌 Agent 1.15.2、远端更新来源修复、首页焦点、运行日志、HTTPS 诊断、兼容性与验证范围 |
 | `docs/release-notes-2.4.4.md` | ACNH-Manager 2.4.4 发布说明：日志运行时开关、Y 开启/X 关闭、底栏对齐、兼容性与升级检查 |
+| `docs/release-notes-2.4.5.md` | ACNH-Manager 2.4.5 发布说明：内置 Agent 1.15.4、相册安全退出/快捷方式重启、日志清空与验证范围 |
 | `docs/store-listing.md` | 商店条目元数据与素材要求(改对外文案前) |
 | `docs/device-acceptance.md` | 真机验收矩阵与基线环境(每次真机验收后更新) |
 | `../../docs/acnh_manager_plan.md` | 产品定稿方案(跨仓库决策) |

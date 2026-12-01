@@ -137,7 +137,7 @@ FAT32 打开文件时大小写不敏感,但哈希区分大小写;使用这组实
 
 ## 4. 日志与详情页
 
-- 日志首行:`launch: mode=application|applet path=… program-id=0x… layout=standard|nonstandard`
+- 日志首行:`launch: mode=application|applet path=… program-id=0x… shortcut=0|1 layout=standard|nonstandard`
   (两种启动方式写在同一个 `log.txt` 里,这一行是分开它们、也是自检结果的落点)。
 - 详情页保留一行"程序位置:标准 / 非标准"(自检修好后显示标准)。
 - **界面上不出现任何关于签名、补丁、加载器的说明**(实现者背景:自建条目没有任天堂签名,能否启动取决于

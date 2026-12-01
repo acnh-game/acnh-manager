@@ -1,27 +1,34 @@
 #pragma once
 
-/* Pure decision for "how do we relaunch after replacing the running NRO?".
+/* Pure decisions for leaving or relaunching the Manager.
 
-   Application mode can ask the applet manager to relaunch the current application.  An applet
-   launched through hbl has no such application-identity path; it can only ask the loader to chain
-   load the next NRO.  Keeping the decision here makes both fallback cases explicit and testable. */
+   Only a Manager launched from its HOME Menu shortcut is a real Application and can call
+   appletRestartProgram safely.  An album/hbl applet cannot relaunch itself safely: chain-loading
+   through the reused hbl process can exhaust its display layers and leave a black screen. */
 
 namespace acnh_manager::ui {
 
 enum class RestartRequest {
     None,
-    ChainLoad,
-    Application,
+    ChainLoad,   /* startup repair only: return to hbl and load the standard NRO */
+    Application, /* HOME Menu shortcut only: appletRestartProgram() after cleanup */
 };
 
-inline RestartRequest DecideUpdateRestart(bool application_mode, bool has_next_load) {
-    if (application_mode) {
-        return RestartRequest::Application;
+enum class UpdateCompletion {
+    None,
+    RestartApplication,
+    ExitApp,
+};
+
+inline UpdateCompletion DecideUpdateCompletion(bool update_installed,
+                                               bool shortcut_application) {
+    if (!update_installed) {
+        return UpdateCompletion::None;
     }
-    if (has_next_load) {
-        return RestartRequest::ChainLoad;
+    if (shortcut_application) {
+        return UpdateCompletion::RestartApplication;
     }
-    return RestartRequest::None;
+    return UpdateCompletion::ExitApp;
 }
 
 }  // namespace acnh_manager::ui

@@ -3000,13 +3000,13 @@ void TestHomeState() {
     CHECK(HomeDirectionFromStick(20000, -15000, 14000) == HomeMoveDirection::Right);
 }
 
-void TestUpdateRestartDecision() {
-    using acnh_manager::ui::DecideUpdateRestart;
-    using acnh_manager::ui::RestartRequest;
-    CHECK(DecideUpdateRestart(false, false) == RestartRequest::None);
-    CHECK(DecideUpdateRestart(false, true) == RestartRequest::ChainLoad);
-    CHECK(DecideUpdateRestart(true, false) == RestartRequest::Application);
-    CHECK(DecideUpdateRestart(true, true) == RestartRequest::Application);
+void TestUpdateCompletionDecision() {
+    using acnh_manager::ui::DecideUpdateCompletion;
+    using acnh_manager::ui::UpdateCompletion;
+    CHECK(DecideUpdateCompletion(false, false) == UpdateCompletion::None);
+    CHECK(DecideUpdateCompletion(false, true) == UpdateCompletion::None);
+    CHECK(DecideUpdateCompletion(true, false) == UpdateCompletion::ExitApp);
+    CHECK(DecideUpdateCompletion(true, true) == UpdateCompletion::RestartApplication);
 }
 
 void TestLogScroll() {
@@ -3821,7 +3821,7 @@ int main() {
     TestCurrentContentNumber();
     TestMetaTypeCarriesGameVersion();
     TestHomeState();
-    TestUpdateRestartDecision();
+    TestUpdateCompletionDecision();
     TestLogScroll();
     TestSettings();
     TestFooterVersion();

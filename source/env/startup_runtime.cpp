@@ -5,6 +5,7 @@
 #include <cstring>
 #include <vector>
 
+#include "env/forwarder.hpp"
 #include "log.hpp"
 #include "util/fs_path.hpp"
 #include "util/sha256.hpp"
@@ -214,8 +215,8 @@ StartupPlan RunStartupCheck(FsFileSystem &sd, const std::string &argv0, bool dev
     plan.inputs.dev = dev;
     plan.inputs.current_path = plan.current_path;
     const bool standard = IsStandardNroPath(plan.current_path);
-    const char *mode =
-        appletGetAppletType() == AppletType_Application ? "application" : "applet";
+    const int applet_type = appletGetAppletType();
+    const char *mode = applet_type == AppletType_Application ? "application" : "applet";
     std::uint64_t program_id = 0;
     u64 pid = 0;
     if (R_SUCCEEDED(svcGetProcessId(&pid, envGetOwnProcessHandle())) &&
@@ -223,9 +224,14 @@ StartupPlan RunStartupCheck(FsFileSystem &sd, const std::string &argv0, bool dev
         pmdmntGetProgramId(&program_id, pid);
         pmdmntExit();
     }
+    plan.shortcut_application =
+        applet_type == AppletType_Application && program_id != 0 &&
+        (program_id == StandardForwarderTitleId() ||
+         program_id == LegacyForwarderTitleId());
     if (log != nullptr) {
-        log->Line("launch: mode=%s path=%s program-id=0x%016llX layout=%s", mode,
+        log->Line("launch: mode=%s path=%s program-id=0x%016llX shortcut=%d layout=%s", mode,
                   plan.current_path.c_str(), static_cast<unsigned long long>(program_id),
+                  plan.shortcut_application ? 1 : 0,
                   standard ? "standard" : "nonstandard");
     }
     if (dev) {

@@ -1903,3 +1903,18 @@ ACNH-Manager 2.4.4 内嵌 ACNH Agent 1.15.2。发布链在 forwarder 提交 `5fa
 - 指南站兜底 NRO 与 `agent-files.json` 已同步并部署到 `sh1`；
 - Gitee 发布页和商店 PR #1080 已更新到 `2.4.4`；
 - `tools/check-distribution.py` 对 Gitee 与 SH1 自有渠道全部通过；官方商店待 PR 合并。
+
+## 2.4.4 后续未发布修复 QA(2026-12-01)
+
+为验证 Manager 自更新后的收尾动作和日志页清空功能，使用 `APP_VERSION=2.3.0` 构建低版本
+QA NRO，让更新中心发现已发布的 `2.4.4`。QA 构建戳为
+`2026-12-01T07:56:26Z+d157a24-dirty+src:ceaeb380+devaids`，SHA-256 为
+`d2569a074ba4ba6b57e32ffb1dc01ddd4f63a859f454bcc50c5c9bd2b2588da4`。
+
+- 从 HOME 桌面快捷方式启动时，日志首行为
+  `mode=application … program-id=0x05E67F3A16603000 shortcut=1 layout=standard`，更新中心显示
+  “当前 2.3.0 · 可用 2.4.4”；
+- 从相册启动时，日志首行为 `mode=applet … shortcut=0 layout=standard`，同样能发现 `2.4.4`；
+- 日志页底栏同时显示 `B 返回`、`X 关闭日志`、`- 清空当前日志` 和滚动提示；
+- 真机按 `-` 后，页面立即变为“log.txt 是空的”，底栏和按键焦点保持正常；
+- 清空后日志写入仍保持开启，新产生的行继续写入截断后的 `log.txt`。

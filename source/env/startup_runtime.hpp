@@ -25,6 +25,7 @@ struct StartupPlan {
     std::string standard_path{kStandardNroPath};
     std::string startup_error; /* set when an unattended repair failed; the page shows it */
     bool repaired{false};      /* the silent move succeeded but chaining failed: ask for a restart */
+    bool shortcut_application{false}; /* exact HOME Menu shortcut identity, not just Application mode */
 };
 
 /* Reads argv[0] and the standard path, decides, and writes the launch line to the log.  `dev`
