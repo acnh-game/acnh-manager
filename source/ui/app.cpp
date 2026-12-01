@@ -3680,6 +3680,7 @@ void App::RenderDetails(Surface surface) {
 void App::OpenLogViewer() {
     m_log_lines.clear();
     m_log_scroll = 0;
+    m_log_max_scroll = 0;
     m_log_view_error.clear();
     m_log_view_enabled = m_log != nullptr && m_log->Enabled();
     m_log_view_found = false;
@@ -3735,13 +3736,8 @@ void App::OpenLogViewer() {
 }
 
 void App::ScrollLog(int direction) {
-    if (direction > 0) {
-        if (m_log_scroll + 1 < m_log_lines.size()) {
-            ++m_log_scroll;
-        }
-    } else if (direction < 0 && m_log_scroll > 0) {
-        --m_log_scroll;
-    }
+    m_log_scroll =
+        acnh_manager::ui::MoveLogScroll(m_log_scroll, m_log_max_scroll, direction);
 }
 
 void App::RenderLog(Surface surface) {
@@ -3782,6 +3778,25 @@ void App::RenderLog(Surface surface) {
         m_font.Draw(surface, text_x, y, kLogFontSize, kSubtle,
                     Tr(i18n::StringId::PageLogEmpty));
     } else {
+        const int content_height = content_bottom - y;
+        std::size_t top_page_lines = 0;
+        int top_height = 0;
+        for (std::size_t i = 0; i < m_log_lines.size(); ++i) {
+            const int lines = std::max(
+                1, m_font.LineCount(m_log_lines[i], kLogFontSize, text_width));
+            const int height = lines * line_height + line_gap;
+            if (i > 0 && top_height + height > content_height) {
+                break;
+            }
+            top_height += height;
+            top_page_lines = i + 1;
+            if (top_height >= content_height) {
+                break;
+            }
+        }
+        m_log_max_scroll = acnh_manager::ui::LogMaxScroll(
+            m_log_lines.size(), top_page_lines);
+        m_log_scroll = std::min(m_log_scroll, m_log_max_scroll);
         /* m_log_scroll counts physical file lines back from the end.  Wrap long diagnostics on
            screen, then walk backwards to find the first raw line that still fits the card. */
         const std::size_t end =

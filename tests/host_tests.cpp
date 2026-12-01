@@ -57,6 +57,7 @@
 #include "ui/header_tabs.hpp"
 #include "ui/home_state.hpp"
 #include "ui/list_view.hpp"
+#include "ui/log_view.hpp"
 #include "ui/settings.hpp"
 #include "ui/storage_bars.hpp"
 #include "ui/update_restart.hpp"
@@ -3008,6 +3009,25 @@ void TestUpdateRestartDecision() {
     CHECK(DecideUpdateRestart(true, true) == RestartRequest::Application);
 }
 
+void TestLogScroll() {
+    using acnh_manager::ui::LogMaxScroll;
+    using acnh_manager::ui::MoveLogScroll;
+
+    /* A 100-line file whose first complete screen holds 30 lines stops at offset 70.  Letting it
+       reach 99 leaves only the first line visible (the blank-screen bug). */
+    const std::size_t maximum = LogMaxScroll(100, 30);
+    CHECK(maximum == 70);
+    CHECK(LogMaxScroll(100, 100) == 0);
+    CHECK(LogMaxScroll(100, 120) == 0);
+
+    CHECK(MoveLogScroll(0, maximum, +4) == 4);
+    CHECK(MoveLogScroll(68, maximum, +4) == 70);
+    CHECK(MoveLogScroll(70, maximum, +4) == 70);
+    CHECK(MoveLogScroll(70, maximum, -4) == 66);
+    CHECK(MoveLogScroll(2, maximum, -4) == 0);
+    CHECK(MoveLogScroll(0, maximum, -4) == 0);
+}
+
 /* The tables inside one compressed content of an NSZ / XCZ (install/ncz.hpp).  The shape and the
    arithmetic come from the reference implementation's NCZ reader and from a real package: 110
    sections, contiguous, covering 0x4000..the end of the NCA, every one of them AES-CTR -- so the
@@ -3802,6 +3822,7 @@ int main() {
     TestMetaTypeCarriesGameVersion();
     TestHomeState();
     TestUpdateRestartDecision();
+    TestLogScroll();
     TestSettings();
     TestFooterVersion();
     TestTitleNames();

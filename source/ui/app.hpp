@@ -30,6 +30,7 @@
 #include "ui/home_state.hpp"
 #include "ui/icon_image.hpp"
 #include "ui/list_view.hpp"
+#include "ui/log_view.hpp"
 #include "ui/settings.hpp"
 #include "ui/storage_bars.hpp"
 #include "util/qr_code.hpp"
@@ -605,6 +606,7 @@ private:
     std::string m_state_error{};
     std::vector<std::string> m_log_lines{};
     std::size_t m_log_scroll{0};
+    std::size_t m_log_max_scroll{0};
     bool m_log_view_enabled{false};
     bool m_log_view_found{false};
     std::string m_log_view_error{};
