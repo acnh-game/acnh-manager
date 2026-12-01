@@ -274,7 +274,8 @@ constexpr int kHeaderHeight = 96;
 constexpr int kFooterHeight = 44;
 constexpr int kMargin = 40;
 constexpr int kCardGap = 18;
-constexpr int kLogHeaderHeight = 48;
+constexpr int kLogHeaderHeight = 44;
+constexpr int kLogFooterHeight = 34;
 constexpr int kLogFontSize = 12;
 /* Card layout: header height, horizontal padding, distance from the body to the bottom
    border, label column width, row gap.  Card height is measured from the content (see
@@ -2347,11 +2348,11 @@ void App::RenderHeader(Surface surface) {
         /* The diagnostic view is intentionally close to full-screen: a compact title bar leaves
            the rest of the display for lines the user can show to support. */
         FillRect(surface, 0, 0, surface.width, kLogHeaderHeight, kHeader);
-        m_font.DrawBold(surface, 18, 7, kFontHeading, kOnHeader,
+        m_font.DrawBold(surface, 18, 4, kFontHeading, kOnHeader,
                         Tr(i18n::StringId::PageLogTitle));
         const char *path = "/switch/ACNH-Manager/log.txt";
         const int path_width = m_font.Measure(path, kFontSmall);
-        m_font.Draw(surface, surface.width - 18 - path_width, 15, kFontSmall,
+        m_font.Draw(surface, surface.width - 18 - path_width, 11, kFontSmall,
                     kHeaderSubtle, path);
         return;
     }
@@ -2458,10 +2459,10 @@ void App::AddChromeActions(int surface_width, int surface_height) {
     if (m_page == Page::Log) {
         /* The log is modal: no visible tabs means no invisible tab hit targets.  B remains the
            only chrome action. */
-        const int footer_label = m_font.Measure(Tr(i18n::StringId::LabelBack), kFontSmall);
-        const FooterHintLayout footer = LayoutFooterHint(
-            surface_height, m_font.LineHeight(kFontSmall), footer_label);
-        m_actions.push_back({kActionFooterBack, footer.hit, true});
+        const int y = surface_height - kLogFooterHeight;
+        const int label_width = m_font.Measure(Tr(i18n::StringId::LabelBack), kFontSmall);
+        m_actions.push_back(
+            {kActionFooterBack, Rect{8, y, 58 + label_width, kLogFooterHeight}, true});
         return;
     }
     /* The installer page hides the tabs and shows the two storage blocks instead; those blocks are
@@ -2535,6 +2536,18 @@ int App::DrawFooterHintPair(Surface surface, int y, i18n::StringId first, int fi
 }
 
 void App::RenderFooter(Surface surface) {
+    if (m_page == Page::Log) {
+        const int y = surface.height - kLogFooterHeight;
+        FillRect(surface, 0, y, surface.width, kLogFooterHeight, kCard);
+        StrokeRect(surface, 0, y, surface.width, 2, 2, kBorder);
+        FillRoundedRect(surface, 14, y + 4, 26, 26, 13, kBorder);
+        m_font.DrawBold(surface, 22, y + 7, kFontSmall, kText, "B");
+        m_font.Draw(surface, 50, y + 5, kFontSmall, kSubtle,
+                    Tr(i18n::StringId::LabelBack));
+        m_font.Draw(surface, 140, y + 5, kFontSmall, kSubtle,
+                    Tr(i18n::StringId::PageLogScroll));
+        return;
+    }
     const int y = surface.height - kFooterHeight;
     FillRect(surface, 0, y, surface.width, kFooterHeight, kCard);
     StrokeRect(surface, 0, y, surface.width, 2, 2, kBorder);
@@ -3744,11 +3757,11 @@ void App::RenderLog(Surface surface) {
     m_actions.clear();
     const int text_x = 14;
     const int text_width = surface.width - text_x * 2;
-    const int content_top = kLogHeaderHeight + 2;
-    const int content_bottom = surface.height - kFooterHeight - 2;
+    const int content_top = kLogHeaderHeight + 1;
+    const int content_bottom = surface.height - kLogFooterHeight - 1;
     int y = content_top;
     const int line_height = m_font.LineHeight(kLogFontSize);
-    const int line_gap = 1;
+    const int line_gap = 0;
 
     if (!m_log_view_enabled) {
         m_font.Draw(surface, text_x, y, kLogFontSize, kWarn,
