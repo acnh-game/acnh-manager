@@ -1918,3 +1918,21 @@ QA NRO，让更新中心发现已发布的 `2.4.4`。QA 构建戳为
 - 日志页底栏同时显示 `B 返回`、`X 关闭日志`、`- 清空当前日志` 和滚动提示；
 - 真机按 `-` 后，页面立即变为“log.txt 是空的”，底栏和按键焦点保持正常；
 - 清空后日志写入仍保持开启，新产生的行继续写入截断后的 `log.txt`。
+
+## 2.4.5 正式发布验收(2026-12-01)
+
+ACNH-Manager 2.4.5 内嵌 ACNH Agent 1.15.4。完整发布链从候选提交 `0724b11` 导入 Agent，
+提交发布资产后，再从干净树执行 `tools/release.sh --manager-only`。最终 NRO 构建戳为
+`2026-12-01T08:51:59Z+80e2453+src:0daed782+release`，不含 `-dirty` 或 `+devaids`。
+
+- NRO 大小 `4,352,141 B`；
+- NRO SHA-256 `11d7acd4127ae1cdc2766fa3b1f73846202c2cc9c033d422863ed14431b477d3`；
+- `tools/verify-release.py --nro` 79 项检查全部通过；
+- 发布锁与内嵌 payload 均为 Agent 1.15.4 / commit `dafd394c90f1` / tag `release-1.15.4`；
+- 通过 FTP 写入标准路径后，Sphaira 显示 ACNH-Manager 2.4.5；
+- 从相册启动成功，首页显示可安装 Game Agent 1.15.4，页脚显示“版本 2.4.5”；
+- 启动日志为 `mode=applet … shortcut=0 layout=standard`，内嵌清单为
+  `agent 1.15.4 (commit dafd394c90f1)`；
+- Gitee `v2.4.5` release 已创建，Manager/Gitee 与 SH1 指南站兜底通过
+  `tools/check-distribution.py`；
+- 商店 PR #1080 已原地更新到 `acnh-manager-2.4.5.nro`，`deploy` CI 通过，等待维护者合并。
