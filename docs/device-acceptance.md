@@ -1885,3 +1885,21 @@ ACNH-Manager 2.4.3 内嵌 ACNH Agent 1.15.2。完整链先在 Agent 导入后提
 - 日志可在文件首屏正确停住，长行按宽度换行，方向键逐行、左摇杆四倍重复频率滚动；
 - 指南站兜底 NRO、三件套和 `agent-files.json` 已同步并部署到 `sh1`；
 - `tools/check-distribution.py` 对 Gitee 与 SH1 自有渠道全部通过；官方商店仍单独显示 PENDING。
+
+## 2.4.4 正式发布验收(2026-12-01)
+
+ACNH-Manager 2.4.4 内嵌 ACNH Agent 1.15.2。发布链在 forwarder 提交 `5fae14f` 后执行
+`tools/release.sh --manager-only`，最终 NRO 构建戳为
+`2026-12-01T07:08:58Z+5fae14f+src:bdd9663c+release`，不含 `-dirty` 或 `+devaids`。
+
+- NRO 大小 `4,343,949 B`；
+- NRO SHA-256 `f42e417fbe8e5716b4cecc02bd01418319f5f7a6f9b99f529eb3491ff4e75c63`；
+- `tools/verify-release.py --nro` 79 项检查全部通过；
+- 日志关闭时，日志页只显示 `Y 开启日志`；真机按 `Y` 后立即创建 `log-on`，当前进程开始写入
+  `log view: logging switched on`，无需重启；
+- 日志开启时，日志页只显示 `X 关闭日志`；真机按 `X` 后立即删除 `log-on`，当前进程停止写入；
+- 再按 `Y` 可重新创建开关并恢复写入；
+- 底部 `B 返回`、日志开关图标和文字已按同一垂直中心线对齐；
+- 指南站兜底 NRO 与 `agent-files.json` 已同步并部署到 `sh1`；
+- Gitee 发布页和商店 PR #1080 已更新到 `2.4.4`；
+- `tools/check-distribution.py` 对 Gitee 与 SH1 自有渠道全部通过；官方商店待 PR 合并。
