@@ -75,6 +75,19 @@ if [ "${artifact_tag}" != "${expected_tag}" ] || [ "${tag_commit}" != "${artifac
     echo "error: Agent artifacts do not belong to ${expected_tag} (${artifact_commit})" >&2
     exit 2
 fi
+python3 - "${release_dir}/version.json" "${agent_version}" <<'PY'
+import json
+import sys
+
+version = json.load(open(sys.argv[1], encoding="utf-8"))
+expected = sys.argv[2]
+if version.get("agentVersion") != expected:
+    raise SystemExit("error: Agent version sidecar does not match the artifact")
+if version.get("buildChannel") != "release" or version.get("dirty") is not False:
+    raise SystemExit("error: Agent artifact is not a clean release build")
+if version.get("buildFlags") != 262:
+    raise SystemExit("error: Agent artifact must use release buildFlags=262")
+PY
 
 app_version="$(sed -n 's/^APP_VERSION[[:space:]]*:=[[:space:]]*//p' \
     "${repo_dir}/Makefile" | head -1 | tr -d '[:space:]')"
