@@ -1656,11 +1656,13 @@ void App::HandleStick(const PadState &pad) {
             MoveUpdateCenterFocus(+1);
         }
     } else if (m_page == Page::Log) {
-        ScrollLog(move == HomeMoveDirection::Up ? +1 : -1);
+        ScrollLog(move == HomeMoveDirection::Up ? +4 : -4);
     } else {
         return;
     }
-    m_stick_next_tick = now + (m_stick_next_tick == 0 ? kFirstDelayMs : kRepeatMs);
+    const u64 first_delay = m_page == Page::Log ? kFirstDelayMs / 4 : kFirstDelayMs;
+    const u64 repeat_delay = m_page == Page::Log ? kRepeatMs / 4 : kRepeatMs;
+    m_stick_next_tick = now + (m_stick_next_tick == 0 ? first_delay : repeat_delay);
 }
 
 /* Keyboard half of the input model.  Home always has one focused button: Up/Down move the focus
@@ -1697,9 +1699,9 @@ void App::HandleKeys(u32 down) {
             m_page = Page::Details;
             m_focus = -1;
         } else if ((down & HidNpadButton_Up) != 0) {
-            ScrollLog(+1);
+            ScrollLog(+4);
         } else if ((down & HidNpadButton_Down) != 0) {
-            ScrollLog(-1);
+            ScrollLog(-4);
         }
         return; /* the log is modal: no tabs, installer shortcut, or unrelated page keys */
     }
