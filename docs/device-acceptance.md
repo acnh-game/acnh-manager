@@ -1852,3 +1852,19 @@ ACNH-Manager 2.4.1 内嵌 ACNH Agent 1.15.1。发布链从干净的 `c384223` �
 同一 Agent release 已单独完成 ACNH 3.0.3 真机冷启动：Overlay 显示
 `v1.15.1`,`agent.info` 返回 `GAME_READY`、`buildVerified=true`、
 `developmentMode=false`。
+
+## 2.4.2 正式发布验收(2026-12-01)
+
+ACNH-Manager 2.4.2 继续内嵌 ACNH Agent 1.15.1。发布链从干净的 `df1a4d9` 执行
+`tools/release.sh --manager-only`,最终 NRO 构建戳为
+`2026-12-01T00:20:54Z+df1a4d9+src:3a6dbf33+release`,不含 `-dirty` 或 `+devaids`。
+
+- NRO 大小 `4,327,565 B`;
+- NRO SHA-256 `5b06d18170e42ededd4109a74e7a0fa56c07ed12a652434545ea88aab0babbdf`;
+- `tools/verify-release.py --nro` 79 项检查全部通过;
+- 根清单仍带旧版兼容字段 `agent.dirty=false` 与 `agent.buildFlags=2`;
+- 通过 FTP 写入标准 NRO 后，hbmenu 显示 ACNH-Manager 2.4.2；
+- 应用启动成功，更新中心显示 Manager 当前 2.4.2、已是最新；
+- 旧版兼容升级使用正式发布的 2.3.2 完整验证：更新中心看到“当前 2.3.2 · 可用 2.4.2”，
+  下载完成后显示“更新完成，可立即重启”，按“立即重启”后运行界面页脚显示版本 2.4.2；
+- 商店升级 PR #1080 已更新到 `acnh-manager-2.4.2.nro`，Spinarak CI 通过。
