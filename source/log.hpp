@@ -112,6 +112,8 @@ public:
 
     ~Log() { Close(); }
 
+    bool Enabled() const { return m_sink_count > 0; }
+
     /* The handle is never kept open; this only marks the end. */
     void Close() {
         for (Sink &sink : m_sinks) {

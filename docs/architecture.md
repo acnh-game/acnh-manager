@@ -586,6 +586,11 @@ NRO 编进去,发布链的自检(`tools/verify-release.py`)会挡住清单缺失
 | `source/net/update_task.*` | 工作线程(128 KiB 静态栈):检查在独立线程上跑,界面每帧 `Take()` 一次结果 |
 | `source/install/network_source.*` | 按 `baseUrl + files[].source` 下载 payload;落盘的信任来自引擎自己的校验(每个文件先对清单里的 size + sha256) |
 
+HTTP 失败诊断通过 `CURLOPT_ERRORBUFFER` 保留底层 mbedTLS/传输错误，并附带本次请求最终主机名、
+主 IP、HTTP 版本、TCP 连接耗时、TLS 握手耗时和 curl 的 SSL 后端。URL 只保留主机名，去掉可能
+带签名的查询串和完整路径；成功取清单时这些传输指标也会进入 `log.txt`，便于比较“同一版本在
+哪个网络、哪个重定向主机失败”。
+
 ### 9.1 为什么可以关掉 TLS 校验
 
 与这台机器上的其它自制软件一致(Sphaira 的下载代码同样是 `CURLOPT_SSL_VERIFYPEER 0` +
@@ -662,6 +667,10 @@ DigiCert / ISRG / GlobalSign 等一长串),而镜像里的 libcurl 是 7.69.1,�
   每处理完一个文件再画一帧(`BeginProgress`/`UpdateProgress`),这张页面上没有可点的控件、也不
   处理按键——它只是把"应用卡住了"变成"正在处理 subsdk9(1/3)";
 - 工作线程建不起来(例如 `threadCreate` 返回 `0x1759`)也按失败上报,而不是让按钮变成"按了没反应"。
+- 详情页的「日志」行可直接点击或按 `A` 打开只读日志页。日志页隐藏常规页眉，只保留一条
+  48 px 标题栏，正文使用专用 16 px 小字号和紧凑行距，尽可能在一屏展示更多内容。页面默认
+  显示最新内容，`上` / `下` 和左摇杆可按原始日志行向前/向后滚动；长行按屏幕宽度换行。发布版只在卡上有
+  `/switch/ACNH-Manager/log-on` 时写本次日志，页面会明确提示；已有的 `log.txt` 仍可查看。
 
 ### 9.4 语义边界
 

@@ -38,6 +38,62 @@ std::string Describe(const char *what, Result rc) {
     return buf;
 }
 
+std::string EndpointHost(const std::string &url) {
+    const std::size_t scheme = url.find("://");
+    const std::size_t start = scheme == std::string::npos ? 0 : scheme + 3;
+    const std::size_t slash = url.find('/', start);
+    std::string host = url.substr(
+        start, slash == std::string::npos ? std::string::npos : slash - start);
+    const std::size_t at = host.rfind('@');
+    if (at != std::string::npos) {
+        host.erase(0, at + 1);
+    }
+    return host;
+}
+
+const char *HttpVersionName(long version) {
+    switch (version) {
+        case CURL_HTTP_VERSION_1_0: return "1.0";
+        case CURL_HTTP_VERSION_1_1: return "1.1";
+        case CURL_HTTP_VERSION_2_0: return "2";
+        default: return "unknown";
+    }
+}
+
+std::string TransferDetail(CURL *curl, CURLcode code, const char *curl_error,
+                           const std::string &initial_url) {
+    char *effective = nullptr;
+    char *primary_ip = nullptr;
+    long http_version = 0;
+    double connect_seconds = 0;
+    double tls_seconds = 0;
+    curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &effective);
+    curl_easy_getinfo(curl, CURLINFO_PRIMARY_IP, &primary_ip);
+    curl_easy_getinfo(curl, CURLINFO_HTTP_VERSION, &http_version);
+    curl_easy_getinfo(curl, CURLINFO_CONNECT_TIME, &connect_seconds);
+    curl_easy_getinfo(curl, CURLINFO_APPCONNECT_TIME, &tls_seconds);
+    const std::string endpoint = EndpointHost(
+        effective != nullptr && effective[0] != '\0' ? effective : initial_url);
+    const char *message =
+        code == CURLE_OK
+            ? "ok"
+            : (curl_error != nullptr && curl_error[0] != '\0'
+                   ? curl_error
+                   : curl_easy_strerror(code));
+    const curl_version_info_data *version = curl_version_info(CURLVERSION_NOW);
+    char detail[768];
+    std::snprintf(
+        detail, sizeof(detail),
+        "%s [host=%s ip=%s http=%s connectMs=%lld tlsMs=%lld ssl=%s]",
+        message, endpoint.c_str(),
+        primary_ip != nullptr && primary_ip[0] != '\0' ? primary_ip : "none",
+        HttpVersionName(http_version),
+        static_cast<long long>(connect_seconds * 1000.0),
+        static_cast<long long>(tls_seconds * 1000.0),
+        version != nullptr && version->ssl_version != nullptr ? version->ssl_version : "unknown");
+    return detail;
+}
+
 }  // namespace
 
 HttpResult Get(const std::string &url, std::size_t max_bytes, long timeout_seconds) {
@@ -57,7 +113,11 @@ HttpResult Get(const std::string &url, std::size_t max_bytes, long timeout_secon
         return result;
     }
 
-    curl_global_init(CURL_GLOBAL_DEFAULT);
+    const CURLcode global = curl_global_init(CURL_GLOBAL_DEFAULT);
+    if (global != CURLE_OK) {
+        result.detail = std::string("curl_global_init: ") + curl_easy_strerror(global);
+        return result;
+    }
     CURL *curl = curl_easy_init();
     if (curl == nullptr) {
         result.detail = "curl_easy_init failed";
@@ -77,25 +137,30 @@ HttpResult Get(const std::string &url, std::size_t max_bytes, long timeout_secon
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeout_seconds);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "acnh-manager");
+    char curl_error[CURL_ERROR_SIZE]{};
+    curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, curl_error);
     const CURLcode code = curl_easy_perform(curl);
     long status = 0;
     if (code == CURLE_OK) {
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
     }
+    const std::string transfer_detail = TransferDetail(curl, code, curl_error, url);
     curl_easy_cleanup(curl);
 
     result.status = status;
+    result.detail = transfer_detail;
     if (code != CURLE_OK) {
         result.outcome = HttpOutcome::Network;
-        result.detail = body.overflowed ? "response larger than the accepted limit"
-                                        : curl_easy_strerror(code);
+        if (body.overflowed) {
+            result.detail = "response larger than the accepted limit; " + transfer_detail;
+        }
         return result;
     }
     if (status != 200) {
         char buf[48];
         std::snprintf(buf, sizeof(buf), "HTTP %ld", status);
         result.outcome = HttpOutcome::HttpStatus;
-        result.detail = buf;
+        result.detail = std::string(buf) + " " + transfer_detail;
         return result;
     }
     result.outcome = HttpOutcome::Ok;

@@ -46,7 +46,8 @@ bool FillVerifiedManifest(const HttpResult &manifest, const char *algorithm,
     result->manifest_text = manifest.body;
     result->agent_version = parsed.manifest.agent.version;
     result->detail = std::string("manifest ok (") + algorithm + "), agent " +
-                     result->agent_version;
+                     result->agent_version +
+                     (manifest.detail.empty() ? "" : "; " + manifest.detail);
     return true;
 }
 

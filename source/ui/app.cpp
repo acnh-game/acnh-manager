@@ -274,6 +274,8 @@ constexpr int kHeaderHeight = 96;
 constexpr int kFooterHeight = 44;
 constexpr int kMargin = 40;
 constexpr int kCardGap = 18;
+constexpr int kLogHeaderHeight = 48;
+constexpr int kLogFontSize = 16;
 /* Card layout: header height, horizontal padding, distance from the body to the bottom
    border, label column width, row gap.  Card height is measured from the content (see
    RowsHeight); when a page does not fit, the row gap tightens first and clipping is the
@@ -324,6 +326,7 @@ constexpr int kActionUpdateAgent = 31;     /* Update Center: apply the Game Agen
 constexpr int kActionUpdateManager = 32;   /* Update Center: download this app's NRO */
 constexpr int kActionUpdateRecheck = 33;   /* Update Center: check the manifest again */
 constexpr int kActionUpdateRestart = 34;   /* Update Center: relaunch the installed NRO */
+constexpr int kActionViewLog = 35;         /* Details: open the read-only run log */
 
 constexpr bool IsHomeFocusAction(int id) {
     return id == kActionPrimary || id == kActionCheckUpdate || id == kActionUninstall ||
@@ -1618,6 +1621,12 @@ void App::HandleStick(const PadState &pad) {
     HomeMoveDirection move = HomeMoveDirection::None;
     if (m_page == Page::Home || m_page == Page::UpdateCenter) {
         move = HomeDirectionFromStick(stick.x, stick.y, kDeadZone);
+    } else if (m_page == Page::Log) {
+        if (stick.y > kDeadZone) {
+            move = HomeMoveDirection::Up;
+        } else if (stick.y < -kDeadZone) {
+            move = HomeMoveDirection::Down;
+        }
     } else if (m_page == Page::GameInstall && m_install_screen == InstallScreen::Files) {
         if (stick.y > kDeadZone) {
             move = HomeMoveDirection::Up;
@@ -1646,6 +1655,8 @@ void App::HandleStick(const PadState &pad) {
                    move == HomeMoveDirection::Right) {
             MoveUpdateCenterFocus(+1);
         }
+    } else if (m_page == Page::Log) {
+        ScrollLog(move == HomeMoveDirection::Up ? +1 : -1);
     } else {
         return;
     }
@@ -1681,6 +1692,17 @@ void App::HandleKeys(u32 down) {
     if (m_page == Page::UpdateCenter && m_manager_update_running) {
         return;
     }
+    if (m_page == Page::Log) {
+        if ((down & HidNpadButton_B) != 0) {
+            m_page = Page::Details;
+            m_focus = -1;
+        } else if ((down & HidNpadButton_Up) != 0) {
+            ScrollLog(+1);
+        } else if ((down & HidNpadButton_Down) != 0) {
+            ScrollLog(-1);
+        }
+        return; /* the log is modal: no tabs, installer shortcut, or unrelated page keys */
+    }
     /* L / R move through the pages the player reads, in the order the header draws them, wrapping
        at both ends (see SwitchPeerPage).  They are dead while the installer is up: that page is a
        mode whose header hides the tabs, and a key that silently left it moved the player out with
@@ -1710,6 +1732,8 @@ void App::HandleKeys(u32 down) {
            everywhere else B is "back to the status page". */
         if (m_page == Page::Guide) {
             m_page = m_guide_return;
+        } else if (m_page == Page::Log) {
+            m_page = Page::Details;
         } else {
             m_page = Page::Home;
         }
@@ -1766,15 +1790,29 @@ void App::HandleKeys(u32 down) {
             break;
         }
         case Page::Details:
-            if ((down & HidNpadButton_A) != 0) {
+        {
+            const HomeMoveDirection move = HomeDirectionFromButtons(
+                (down & HidNpadButton_Up) != 0, (down & HidNpadButton_Right) != 0,
+                (down & HidNpadButton_Down) != 0, (down & HidNpadButton_Left) != 0);
+            if (move == HomeMoveDirection::Up || move == HomeMoveDirection::Down) {
+                std::vector<Action> focusable;
+                for (const Action &action : m_actions) {
+                    if (action.focusable) {
+                        focusable.push_back(action);
+                    }
+                }
+                m_focus = acnh_manager::ui::MoveFocus(
+                    focusable, m_focus, 0, move == HomeMoveDirection::Up ? -1 : +1);
+            } else if ((down & HidNpadButton_A) != 0) {
                 /* The only switchable row today is the language (the same action a tap on the
                    row uses); the dev manifest toggle is a development aid and stays on Y. */
-                ActivateAction(kActionLanguage);
+                ActivateAction(m_focus);
             } else if ((down & HidNpadButton_Y) != 0) {
                 m_allow_dev_manifest = !m_allow_dev_manifest;
                 Collect();
             }
             break;
+        }
         case Page::GameInstall:
             /* One key map per screen: the picker moves with up/down and picks with A, the source
                screen uses Y/X/A for the three sources, and B (or the footer's Ⓑ hint, which is the
@@ -1982,6 +2020,17 @@ void App::ActivateAction(int id) {
                 ToggleLanguage();
                 return;
             }
+            if (id == kActionViewLog) {
+                OpenLogViewer();
+                return;
+            }
+            break;
+        case Page::Log:
+            if (id == kActionFooterBack) {
+                m_page = Page::Details;
+                m_focus = -1;
+                return;
+            }
             break;
         case Page::Home:
             break;
@@ -2081,6 +2130,8 @@ void App::ActivateAction(int id) {
         case kActionFooterBack:
             if (m_page == Page::Home) {
                 m_should_exit = true;
+            } else if (m_page == Page::Log) {
+                m_page = Page::Details;
             } else {
                 m_page = Page::Home;
                 m_focus = FirstEnabled(m_actions);
@@ -2220,6 +2271,7 @@ void App::Render() {
         case Page::StartupCheck: RenderStartupCheck(surface); break;
         case Page::GameInstall: RenderGameInstall(surface); break;
         case Page::Details: RenderDetails(surface); break;
+        case Page::Log: RenderLog(surface); break;
         case Page::Install: RenderInstall(surface); break;
         case Page::Uninstall: RenderUninstall(surface); break;
         case Page::Progress: RenderProgress(surface); break;
@@ -2288,6 +2340,18 @@ void App::DrawBrand(Surface surface, int limit) {
 }
 
 void App::RenderHeader(Surface surface) {
+    if (m_page == Page::Log) {
+        /* The diagnostic view is intentionally close to full-screen: a compact title bar leaves
+           the rest of the display for lines the user can show to support. */
+        FillRect(surface, 0, 0, surface.width, kLogHeaderHeight, kHeader);
+        m_font.DrawBold(surface, 18, 7, kFontHeading, kOnHeader,
+                        Tr(i18n::StringId::PageLogTitle));
+        const char *path = "/switch/ACNH-Manager/log.txt";
+        const int path_width = m_font.Measure(path, kFontSmall);
+        m_font.Draw(surface, surface.width - 18 - path_width, 15, kFontSmall,
+                    kHeaderSubtle, path);
+        return;
+    }
     FillRect(surface, 0, 0, surface.width, kHeaderHeight, kHeader);
     /* No tabs while the engine works: the progress page ignores input (see HandleKeys), and a
        drawn control that cannot be pressed is exactly what this project keeps fixing. */
@@ -2345,9 +2409,12 @@ void App::RenderHeader(Surface surface) {
             case kActionGuide: active = m_page == Page::Guide; break;
             case kActionGameInstall: active = m_page == Page::GameInstall; break;
             case kActionTabStatus:
-                active = m_page != Page::Details && m_page != Page::Guide;
+                active = m_page != Page::Details && m_page != Page::Log &&
+                         m_page != Page::Guide;
                 break;
-            case kActionTabDetails: active = m_page == Page::Details; break;
+            case kActionTabDetails:
+                active = m_page == Page::Details || m_page == Page::Log;
+                break;
             default: break;
         }
         const char *label = Tr(tabs[i].label);
@@ -2383,6 +2450,15 @@ void App::AddChromeActions(int surface_width, int surface_height) {
         return;
     }
     if (m_page == Page::UpdateCenter && m_manager_update_running) {
+        return;
+    }
+    if (m_page == Page::Log) {
+        /* The log is modal: no visible tabs means no invisible tab hit targets.  B remains the
+           only chrome action. */
+        const int footer_label = m_font.Measure(Tr(i18n::StringId::LabelBack), kFontSmall);
+        const FooterHintLayout footer = LayoutFooterHint(
+            surface_height, m_font.LineHeight(kFontSmall), footer_label);
+        m_actions.push_back({kActionFooterBack, footer.hit, true});
         return;
     }
     /* The installer page hides the tabs and shows the two storage blocks instead; those blocks are
@@ -2606,7 +2682,8 @@ void App::RenderFooter(Surface surface) {
                                   hint.label_x + m_font.Measure(label, kFontSmall) + 30);
         }
     } else if (m_page != Page::Progress && m_page != Page::StartupCheck) {
-        const char *pages_hint = Tr(i18n::StringId::FooterPagesHint);
+        const char *pages_hint = Tr(m_page == Page::Log ? i18n::StringId::PageLogScroll
+                                                        : i18n::StringId::FooterPagesHint);
         const int hint_width = m_font.Measure(pages_hint, kFontSmall);
         int x = kMargin;
         if (!has_back_button) {
@@ -3379,9 +3456,8 @@ void App::RenderUpdateCenter(Surface surface) {
 }
 
 void App::RenderDetails(Surface surface) {
-    /* The details page is read-only: drop the previous page's controls so a tap on empty space
-       cannot fire a button that is not drawn here (its rows, header tabs aside, are not
-       buttons). */
+    /* Drop the previous page's controls so a tap on empty space cannot fire a stale action.
+       Only the language and run-log rows below are controls on this page. */
     m_actions.clear();
     const int width = surface.width - kMargin * 2;
     const int value_width = width - kCardPadX * 2 - kLabelColumn;
@@ -3477,8 +3553,6 @@ void App::RenderDetails(Surface surface) {
     }
     version_rows.push_back({Tr(i18n::StringId::LabelOverrideConfig), m_report.advice.text,
                             m_report.advice.never_applies ? kWarn : kGood, 2});
-    version_rows.push_back({Tr(i18n::StringId::LabelLogPath), "/switch/ACNH-Manager/log.txt",
-                            kSubtle, 1});
     /* The home screen promises "the reason is in Details", so the gate verdict and any
        detection problem have to be here. */
     version_rows.push_back(
@@ -3522,6 +3596,8 @@ void App::RenderDetails(Surface surface) {
     advanced_rows.push_back({Tr(i18n::StringId::LabelManifestSource), manifest_source, kText, 1});
     advanced_rows.push_back({Tr(i18n::StringId::LabelUpdateCheck), UpdateDetailText(),
                              kText, 2});
+    advanced_rows.push_back(
+        {Tr(i18n::StringId::LabelLogPath), Tr(i18n::StringId::BtnViewLog), kHeader, 1});
 
     /* The details page carries every row we keep; the language switch can make the text longer
        (the English override advice wraps to two lines) and the lower card used to be clipped.
@@ -3586,6 +3662,146 @@ void App::RenderDetails(Surface surface) {
     /* The row is a control, so it carries its key badge like every other button. */
     DrawKeyBadge(page, m_font, kMargin + width - 34,
                  advanced_top + kCardHeader + row_height / 2 + 4, 15, "A", kBorder, kText);
+    /* The run-log row is the last row in the advanced card.  Its hit target comes from the same
+       measured row prefix used to paint it, so a touch can never land on a stale position. */
+    const std::vector<Row> log_prefix(advanced_shown->begin(), advanced_shown->end() - 1);
+    const int log_y = advanced_top + kCardHeader +
+                      RowsHeight(log_prefix, value_width, row_gap) +
+                      (log_prefix.empty() ? 0 : row_gap);
+    m_actions.push_back(
+        {kActionViewLog, Rect{kMargin, log_y, width, row_height + kRowGap}, true, true});
+    DrawKeyBadge(page, m_font, kMargin + width - 34, log_y + row_height / 2 + 4, 15, "A",
+                 kBorder, kText);
+}
+
+void App::OpenLogViewer() {
+    m_log_lines.clear();
+    m_log_scroll = 0;
+    m_log_view_error.clear();
+    m_log_view_enabled = m_log != nullptr && m_log->Enabled();
+    m_log_view_found = false;
+    if (m_sd == nullptr) {
+        m_log_view_error = Tr(i18n::StringId::ResultRelinkHint);
+        m_page = Page::Log;
+        return;
+    }
+    std::string text;
+    std::string error;
+    bool found = false;
+    if (!install::ReadTextFile(*m_sd, "/switch/ACNH-Manager/log.txt", &text, &found, &error)) {
+        m_log_view_error = error;
+        m_page = Page::Log;
+        return;
+    }
+    if (!found) {
+        if (!error.empty()) {
+            Trace("log view: %s", error.c_str());
+        }
+        m_page = Page::Log;
+        return;
+    }
+    m_log_view_found = true;
+
+    /* The viewer is for support, not a full-file browser.  Keep a bounded tail so a large
+       historical file cannot consume the applet's memory; begin at a line boundary. */
+    constexpr std::size_t kViewerMaxBytes = 512 * 1024;
+    if (text.size() > kViewerMaxBytes) {
+        text.erase(0, text.size() - kViewerMaxBytes);
+        const std::size_t newline = text.find('\n');
+        if (newline != std::string::npos) {
+            text.erase(0, newline + 1);
+        }
+    }
+    std::size_t start = 0;
+    while (start < text.size()) {
+        const std::size_t end = text.find('\n', start);
+        std::string line = text.substr(
+            start, end == std::string::npos ? std::string::npos : end - start);
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        m_log_lines.push_back(std::move(line));
+        if (end == std::string::npos) {
+            break;
+        }
+        start = end + 1;
+    }
+    m_page = Page::Log;
+    Trace("log view: %zu line(s), logging enabled=%d",
+          m_log_lines.size(), m_log_view_enabled ? 1 : 0);
+}
+
+void App::ScrollLog(int direction) {
+    if (direction > 0) {
+        if (m_log_scroll + 1 < m_log_lines.size()) {
+            ++m_log_scroll;
+        }
+    } else if (direction < 0 && m_log_scroll > 0) {
+        --m_log_scroll;
+    }
+}
+
+void App::RenderLog(Surface surface) {
+    m_actions.clear();
+    const int x = 12;
+    const int width = surface.width - 24;
+    const int card_top = kLogHeaderHeight + 4;
+    const int card_bottom = surface.height - kFooterHeight - 4;
+
+    FillRoundedRect(surface, x, card_top, width, card_bottom - card_top, 12, kBorder);
+    FillRoundedRect(surface, x + 3, card_top + 3, width - 6,
+                    card_bottom - card_top - 6, 10, kCard);
+
+    const int text_x = x + 10;
+    const int text_width = width - 20;
+    int y = card_top + 7;
+    const int line_height = m_font.LineHeight(kLogFontSize);
+    const int line_gap = 1;
+    const int content_bottom = card_bottom - 7;
+
+    if (!m_log_view_enabled) {
+        m_font.Draw(surface, text_x, y, kLogFontSize, kWarn,
+                    Tr(i18n::StringId::PageLogDisabled), text_width);
+        y += line_height * m_font.LineCount(
+                 Tr(i18n::StringId::PageLogDisabled), kLogFontSize, text_width) + 6;
+    }
+    if (!m_log_view_error.empty()) {
+        const std::string message =
+            i18n::Format(i18n::StringId::PageLogReadFailed, m_log_view_error.c_str());
+        m_font.Draw(surface, text_x, y, kLogFontSize, kWarn, message, text_width);
+        y += line_height * m_font.LineCount(message, kLogFontSize, text_width);
+    } else if (!m_log_view_found) {
+        if (m_log_view_enabled) {
+            m_font.Draw(surface, text_x, y, kLogFontSize, kSubtle,
+                        Tr(i18n::StringId::PageLogMissing));
+        }
+    } else if (m_log_lines.empty()) {
+        m_font.Draw(surface, text_x, y, kLogFontSize, kSubtle,
+                    Tr(i18n::StringId::PageLogEmpty));
+    } else {
+        /* m_log_scroll counts physical file lines back from the end.  Wrap long diagnostics on
+           screen, then walk backwards to find the first raw line that still fits the card. */
+        const std::size_t end =
+            m_log_lines.size() - std::min(m_log_scroll, m_log_lines.size());
+        std::size_t start = end;
+        int needed = 0;
+        for (std::size_t i = end; i > 0; --i) {
+            const int lines = std::max(
+                1, m_font.LineCount(m_log_lines[i - 1], kLogFontSize, text_width));
+            const int height = lines * line_height + line_gap;
+            if (needed + height > content_bottom - y) {
+                break;
+            }
+            needed += height;
+            start = i - 1;
+        }
+        for (std::size_t i = start; i < end; ++i) {
+            const std::string &line = m_log_lines[i];
+            const int lines = std::max(1, m_font.LineCount(line, kLogFontSize, text_width));
+            m_font.Draw(surface, text_x, y, kLogFontSize, kText, line, text_width);
+            y += lines * line_height + line_gap;
+        }
+    }
 }
 /* Confirmation pages use the same language as the home screen: what will happen, then one
    real button (plus a way back for touch users).  Paths, hashes and the raw plan reason stay

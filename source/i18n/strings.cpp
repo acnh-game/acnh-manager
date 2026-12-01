@@ -165,6 +165,13 @@ constexpr Entry kStrings[] = {
     {"动森 Game Agent 版本", "Game Agent version"},  /* LabelEmbeddedAgent */
     {"安装记录", "Install record"},  /* LabelInstallRecord */
     {"日志", "Log file"},  /* LabelLogPath */
+    {"查看运行日志", "View run log"},  /* BtnViewLog */
+    {"运行日志", "Run log"},  /* PageLogTitle */
+    {"没有找到 log.txt", "log.txt was not found"},  /* PageLogMissing */
+    {"log.txt 是空的", "log.txt is empty"},  /* PageLogEmpty */
+    {"本次运行未开启日志。在 SD 卡创建 /switch/ACNH-Manager/log-on 后重启本程序即可记录。", "Logging is off for this run. Create /switch/ACNH-Manager/log-on on the SD card, then reopen this app to record it."},  /* PageLogDisabled */
+    {"无法读取日志: %s", "Could not read the log: %s"},  /* PageLogReadFailed */
+    {"上 / 下 查看更早或更新的内容", "Up / Down scrolls to older or newer lines"},  /* PageLogScroll */
     {"%d 个文件，已逐个校验", "%d files, each one verified"},  /* ValueInstallRecord */
     {"没有安装记录", "no install record"},  /* ValueNoInstallRecord */
     {"详情", "Details"},  /* TabDetails */

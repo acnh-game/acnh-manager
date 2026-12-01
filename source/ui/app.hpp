@@ -78,6 +78,7 @@ private:
     enum class Page {
         Home,
         Details,
+        Log,
         UpdateCenter,
         Install,
         Uninstall,
@@ -172,6 +173,9 @@ private:
     bool HasOwnBackButton() const;
     void RenderHome(Surface surface);
     void RenderDetails(Surface surface);
+    void OpenLogViewer();
+    void RenderLog(Surface surface);
+    void ScrollLog(int direction);
     void RenderInstall(Surface surface);
     void RenderUninstall(Surface surface);
     void RenderProgress(Surface surface);
@@ -599,6 +603,11 @@ private:
     install::InstallState m_state{};
     bool m_have_state{false};
     std::string m_state_error{};
+    std::vector<std::string> m_log_lines{};
+    std::size_t m_log_scroll{0};
+    bool m_log_view_enabled{false};
+    bool m_log_view_found{false};
+    std::string m_log_view_error{};
 
     bool m_allow_dev_manifest{false};
     std::string m_payload_dir{"/switch/ACNH-Manager/payload"};
