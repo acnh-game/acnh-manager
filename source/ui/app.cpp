@@ -3742,21 +3742,13 @@ void App::ScrollLog(int direction) {
 
 void App::RenderLog(Surface surface) {
     m_actions.clear();
-    const int x = 12;
-    const int width = surface.width - 24;
-    const int card_top = kLogHeaderHeight + 4;
-    const int card_bottom = surface.height - kFooterHeight - 4;
-
-    FillRoundedRect(surface, x, card_top, width, card_bottom - card_top, 12, kBorder);
-    FillRoundedRect(surface, x + 3, card_top + 3, width - 6,
-                    card_bottom - card_top - 6, 10, kCard);
-
-    const int text_x = x + 10;
-    const int text_width = width - 20;
-    int y = card_top + 7;
+    const int text_x = 14;
+    const int text_width = surface.width - text_x * 2;
+    const int content_top = kLogHeaderHeight + 2;
+    const int content_bottom = surface.height - kFooterHeight - 2;
+    int y = content_top;
     const int line_height = m_font.LineHeight(kLogFontSize);
     const int line_gap = 1;
-    const int content_bottom = card_bottom - 7;
 
     if (!m_log_view_enabled) {
         m_font.Draw(surface, text_x, y, kLogFontSize, kWarn,
