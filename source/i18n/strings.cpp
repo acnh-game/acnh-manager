@@ -170,7 +170,7 @@ constexpr Entry kStrings[] = {
     {"没有找到 log.txt", "log.txt was not found"},  /* PageLogMissing */
     {"log.txt 是空的", "log.txt is empty"},  /* PageLogEmpty */
     {"当前日志没有开启，按 Y 键打开日志。", "Logging is off. Press Y to turn it on."},  /* PageLogDisabled */
-    {"当前日志已经打开，按 Y 键关闭日志。", "Logging is on. Press Y to turn it off."},  /* PageLogEnabledRestart */
+    {"当前日志已经打开，按 X 键关闭日志。", "Logging is on. Press X to turn it off."},  /* PageLogEnabledRestart */
     {"无法切换日志开关: %s", "Could not toggle logging: %s"},  /* PageLogToggleFailed */
     {"无法读取日志: %s", "Could not read the log: %s"},  /* PageLogReadFailed */
     {"上 / 下 查看更早或更新的内容", "Up / Down scrolls to older or newer lines"},  /* PageLogScroll */

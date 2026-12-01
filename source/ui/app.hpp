@@ -178,7 +178,8 @@ private:
     void RenderLog(Surface surface);
     void ScrollLog(int direction);
     void RefreshLogSwitchState();
-    void ToggleLogSwitch();
+    void EnableLogSwitch();
+    void DisableLogSwitch();
     void RenderInstall(Surface surface);
     void RenderUninstall(Surface surface);
     void RenderProgress(Surface surface);

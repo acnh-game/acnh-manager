@@ -13,7 +13,7 @@ ACNH-Manager 是 `acnh-agent` 的安装器:识别控制台上游戏的实际构�
 | `/switch/ACNH-Manager/state.json` | 安装记录:agent 版本、写入的文件与 sha256、时间 |
 | `/switch/ACNH-Manager/settings.json` | 用户设置(界面语言、安装目标存储 `sd` / `nand`) |
 | `/switch/ACNH-Manager/log.txt` | 运行日志(含失败原因)。**开发构建一律写;发布构建只在卡上有下面那个开关文件时才写** —— 每行日志是一次"开→写→flush→关",一次启动约 2.2 s,发布件默认不为没人看的日志付这笔钱(`source/log.hpp` 的 `LogWanted`) |
-| `/switch/ACNH-Manager/log-on` | 日志开关(空文件即可,内容不看):决定发布构建的启动初态；日志页按 `Y` 可创建/删除该文件并立即启停当前日志 sink |
+| `/switch/ACNH-Manager/log-on` | 日志开关(空文件即可,内容不看):决定发布构建的启动初态；日志页按 `Y` 创建并立即开启，按 `X` 删除并立即关闭 |
 | `/switch/ACNH-Manager/spike.log`、`spike-history.log` | M0 环境探测输出(仅 spike 构建产生) |
 | `atmosphere/contents/01006F8002326000/exefs/subsdk9` | agent 模块(跨构建共享) |
 | `atmosphere/contents/01006F8002326000/exefs/main.npdm` | 按游戏构建派生的 NPDM(每个构建一份) |
@@ -667,9 +667,9 @@ DigiCert / ISRG / GlobalSign 等一长串),而镜像里的 libcurl 是 7.69.1,�
   每处理完一个文件再画一帧(`BeginProgress`/`UpdateProgress`),这张页面上没有可点的控件、也不
   处理按键——它只是把"应用卡住了"变成"正在处理 subsdk9(1/3)";
 - 工作线程建不起来(例如 `threadCreate` 返回 `0x1759`)也按失败上报,而不是让按钮变成"按了没反应"。
-- 详情页的「日志」行可直接点击或按 `Y` 打开只读日志页。日志页底栏的 `Y` 控件会按当前状态
-  开启或关闭日志：创建/删除 `/switch/ACNH-Manager/log-on`，并立即启停本次运行的日志 sink，
-  不需要重启。开启后只记录从该时刻起的日志；日志页隐藏常规页眉，只保留一条
+- 详情页的「日志」行可直接点击或按 `Y` 打开只读日志页。日志页底栏在关闭状态显示 `Y 开启日志`，
+  开启状态显示 `X 关闭日志`：分别创建/删除 `/switch/ACNH-Manager/log-on`，并立即启停本次运行的
+  日志 sink，不需要重启。开启后只记录从该时刻起的日志；日志页隐藏常规页眉，只保留一条
   44 px 标题栏和 34 px 底栏，正文使用专用 12 px 小字号和紧凑行距，尽可能在一屏展示更多内容。页面默认
   显示最新内容，`上` / `下` 和左摇杆可按原始日志行向前/向后滚动；方向键每次移动 1 行，
   左摇杆每步也移动 1 行但使用四倍重复频率，因此长按整体约为四倍速；日志不套中间卡片，直接铺满标题栏与底栏之间，仅保留左右

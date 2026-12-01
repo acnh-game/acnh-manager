@@ -328,7 +328,8 @@ constexpr int kActionUpdateManager = 32;   /* Update Center: download this app's
 constexpr int kActionUpdateRecheck = 33;   /* Update Center: check the manifest again */
 constexpr int kActionUpdateRestart = 34;   /* Update Center: relaunch the installed NRO */
 constexpr int kActionViewLog = 35;         /* Details: open the read-only run log */
-constexpr int kActionLogToggle = 36;       /* Log page: toggle the runtime log switch */
+constexpr int kActionLogEnable = 36;       /* Log page: enable runtime logging (Y) */
+constexpr int kActionLogDisable = 37;      /* Log page: disable runtime logging (X) */
 
 constexpr bool IsHomeFocusAction(int id) {
     return id == kActionPrimary || id == kActionCheckUpdate || id == kActionUninstall ||
@@ -1701,7 +1702,9 @@ void App::HandleKeys(u32 down) {
             m_page = Page::Details;
             m_focus = -1;
         } else if ((down & HidNpadButton_Y) != 0) {
-            ToggleLogSwitch();
+            EnableLogSwitch();
+        } else if ((down & HidNpadButton_X) != 0) {
+            DisableLogSwitch();
         } else if ((down & HidNpadButton_Up) != 0) {
             ScrollLog(+1);
         } else if ((down & HidNpadButton_Down) != 0) {
@@ -2033,8 +2036,12 @@ void App::ActivateAction(int id) {
             }
             break;
         case Page::Log:
-            if (id == kActionLogToggle) {
-                ToggleLogSwitch();
+            if (id == kActionLogEnable) {
+                EnableLogSwitch();
+                return;
+            }
+            if (id == kActionLogDisable) {
+                DisableLogSwitch();
                 return;
             }
             if (id == kActionFooterBack) {
@@ -2475,7 +2482,8 @@ void App::AddChromeActions(int surface_width, int surface_height) {
                                     : i18n::StringId::BtnLogOn);
         const int toggle_width = m_font.Measure(toggle, kFontSmall);
         m_actions.push_back(
-            {kActionLogToggle, Rect{130, y, 58 + toggle_width, kLogFooterHeight}, true});
+            {m_log_switch_enabled ? kActionLogDisable : kActionLogEnable,
+             Rect{130, y, 58 + toggle_width, kLogFooterHeight}, true});
         return;
     }
     /* The installer page hides the tabs and shows the two storage blocks instead; those blocks are
@@ -2558,7 +2566,8 @@ void App::RenderFooter(Surface surface) {
         m_font.Draw(surface, 50, y + 8, kFontSmall, kSubtle,
                     Tr(i18n::StringId::LabelBack));
         FillRoundedRect(surface, 130, y + 4, 26, 26, 13, kBorder);
-        m_font.DrawBold(surface, 138, y + 7, kFontSmall, kText, "Y");
+        m_font.DrawBold(surface, 138, y + 7, kFontSmall, kText,
+                        m_log_switch_enabled ? "X" : "Y");
         m_font.Draw(surface, 166, y + 8, kFontSmall, kSubtle,
                     Tr(m_log_switch_enabled ? i18n::StringId::BtnLogOff
                                             : i18n::StringId::BtnLogOn));
@@ -3785,31 +3794,16 @@ void App::RefreshLogSwitchState() {
     }
 }
 
-void App::ToggleLogSwitch() {
+void App::EnableLogSwitch() {
     m_log_view_error.clear();
+    if (m_log_switch_enabled) {
+        return;
+    }
     if (m_sd == nullptr) {
         m_log_view_error = Tr(i18n::StringId::ResultRelinkHint);
         return;
     }
     const util::FsPath path(kLogSwitchPath);
-    if (m_log_switch_enabled) {
-        const Result rc = fsFsDeleteFile(m_sd, path.c_str());
-        if (R_FAILED(rc) && rc != 0x00000202) {
-            char error[96];
-            std::snprintf(error, sizeof(error), "delete log-on rc=0x%08X",
-                          static_cast<unsigned>(rc));
-            m_log_view_error = error;
-            return;
-        }
-        Trace("log view: logging switched off");
-        if (m_log != nullptr) {
-            (void)m_log->SetEnabled(false);
-        }
-        m_log_switch_enabled = false;
-        m_log_view_enabled = false;
-        return;
-    }
-
     const Result rc = fsFsCreateFile(m_sd, path.c_str(), 0, 0);
     if (R_FAILED(rc) && rc != 0x00000402) {
         char error[96];
@@ -3834,6 +3828,32 @@ void App::ToggleLogSwitch() {
     m_log_view_enabled = m_log != nullptr && m_log->Enabled();
     Trace("log view: logging switched on");
     OpenLogViewer();
+}
+
+void App::DisableLogSwitch() {
+    m_log_view_error.clear();
+    if (!m_log_switch_enabled) {
+        return;
+    }
+    if (m_sd == nullptr) {
+        m_log_view_error = Tr(i18n::StringId::ResultRelinkHint);
+        return;
+    }
+    const util::FsPath path(kLogSwitchPath);
+    const Result rc = fsFsDeleteFile(m_sd, path.c_str());
+    if (R_FAILED(rc) && rc != 0x00000202) {
+        char error[96];
+        std::snprintf(error, sizeof(error), "delete log-on rc=0x%08X",
+                      static_cast<unsigned>(rc));
+        m_log_view_error = error;
+        return;
+    }
+    Trace("log view: logging switched off");
+    if (m_log != nullptr) {
+        (void)m_log->SetEnabled(false);
+    }
+    m_log_switch_enabled = false;
+    m_log_view_enabled = false;
 }
 
 void App::RenderLog(Surface surface) {
