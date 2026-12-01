@@ -166,8 +166,9 @@ Manager NRO。只更新远端通道时使用：
 ./tools/publish-agent-channel.sh
 ```
 
-该流程要求 Manager 与 Agent 工作树都干净，Agent HEAD 带正式 release tag，且
-`dist/acnh-3.0.3-verified/` 是同一版本的已签名产物。它派生 `main.npdm`，通过
+该流程要求 Manager 与 Agent 工作树都干净，且 `dist/acnh-3.0.3-verified/` 的签名清单、
+正式 release tag 与 tag 指向的完整 commit 三者一致；Agent main 可以在 tag 后有纯文档提交。
+它派生 `main.npdm`，通过
 `import-agent-release.py --remote-only` 写入 `packaging/agent/<新版本>/` 和根
 `agent-manifest.json`，保留当前 `manager` 自更新对象及旧 Manager 需要的兼容字段，然后双签并
 验证现有 NRO 内嵌的旧 Agent 仍与 `agent-lock.json`、`data/` 一致。

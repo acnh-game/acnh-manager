@@ -40,11 +40,6 @@ if [ -n "$(git -C "${agent_dir}" status --porcelain)" ]; then
     echo "error: acnh-agent working tree must be clean" >&2
     exit 2
 fi
-agent_tag="$(git -C "${agent_dir}" describe --tags --exact-match 2>/dev/null || true)"
-if ! printf '%s\n' "${agent_tag}" | grep -Eq '^release-[0-9]+\.[0-9]+\.[0-9]+$'; then
-    echo "error: acnh-agent HEAD must carry exactly one release tag" >&2
-    exit 2
-fi
 [ -f "${original_npdm}" ] || {
     echo "error: original main.npdm not found: ${original_npdm}" >&2
     exit 2
@@ -68,10 +63,18 @@ done
 agent_version="$(python3 -c \
     'import json,sys; print(json.load(open(sys.argv[1]))["agentVersion"])' \
     "${release_dir}/version.json")"
-[ "${agent_tag}" = "release-${agent_version}" ] || {
-    echo "error: Agent tag ${agent_tag} does not match artifact ${agent_version}" >&2
+artifact_commit="$(python3 -c \
+    'import json,sys; print(json.load(open(sys.argv[1]))["commitFull"])' \
+    "${release_dir}/release.json")"
+artifact_tag="$(python3 -c \
+    'import json,sys; print(json.load(open(sys.argv[1]))["tag"])' \
+    "${release_dir}/release.json")"
+expected_tag="release-${agent_version}"
+tag_commit="$(git -C "${agent_dir}" rev-parse "${artifact_tag}^{commit}" 2>/dev/null || true)"
+if [ "${artifact_tag}" != "${expected_tag}" ] || [ "${tag_commit}" != "${artifact_commit}" ]; then
+    echo "error: Agent artifacts do not belong to ${expected_tag} (${artifact_commit})" >&2
     exit 2
-}
+fi
 
 app_version="$(sed -n 's/^APP_VERSION[[:space:]]*:=[[:space:]]*//p' \
     "${repo_dir}/Makefile" | head -1 | tr -d '[:space:]')"
@@ -85,7 +88,7 @@ manager_nro="${repo_dir}/packaging/nro/acnh-manager-${app_version}.nro"
     exit 2
 }
 
-echo "agent:   ${agent_tag} @ $(git -C "${agent_dir}" rev-parse --short=12 HEAD)"
+echo "agent:   ${artifact_tag} @ ${artifact_commit:0:12}"
 echo "manager: ${app_version} (NRO and embedded payload stay unchanged)"
 
 stage="$(mktemp -d "${repo_dir}/build/scratch/agent-channel.XXXXXX")"
