@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "channel": "stable",
+  "generated": "",
+  "app": {
+    "minVersion": "0.1.0"
+  },
+  "agent": {
+    "version": "1.15.4",
+    "commit": "dafd394c90f1"
+  },
+  "baseUrl": "https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/agent/1.15.4/",
+  "changelog": "",
+  "games": [
+    {
+      "profile": "v3_0_3",
+      "titleId": "01006F8002326000",
+      "version": 2228224,
+      "displayVersion": "3.0.3",
+      "contentId": "E10617820DB06889E1638499478DA0DE",
+      "buildId": "FF1D1C05670DB6021C85B624A710B963",
+      "files": [
+        {
+          "name": "subsdk9",
+          "source": "subsdk9",
+          "target": "atmosphere/contents/01006F8002326000/exefs/subsdk9",
+          "size": 450865,
+          "sha256": "a2f33fade5b82974a277d3e97ba28c6706f9c50fc955a795db50b43a099bf133",
+          "restart": "game"
+        },
+        {
+          "name": "main.npdm",
+          "source": "main.npdm",
+          "target": "atmosphere/contents/01006F8002326000/exefs/main.npdm",
+          "size": 1652,
+          "sha256": "23eea4eda50c345ee97c971708dcb16efdf091c5bc852fa57c152669104d05ba",
+          "restart": "game"
+        },
+        {
+          "name": "acnh-agent.version",
+          "source": "acnh-agent.version",
+          "target": "atmosphere/contents/01006F8002326000/exefs/acnh-agent.version",
+          "size": 250,
+          "sha256": "71f53a6141c117238d1cc0bd06210a6fa3f4ce4ee402e1f9fc06b34248447559",
+          "restart": "none"
+        }
+      ]
+    }
+  ]
+}
