@@ -161,6 +161,14 @@ inline int DefaultHomeFocus(const std::vector<Action> &actions, int anchor_id) {
     return FirstEnabled(actions);
 }
 
+/* When the primary button was disabled, the fallback focus sits on the check button.  If a
+   background update check makes the primary actionable, move the focus with it so the player can
+   press A immediately.  Never steal focus from a control the player deliberately chose. */
+inline int HomeFocusAfterPrimaryChange(int current, bool was_enabled, bool now_enabled,
+                                       int primary_id, int check_id) {
+    return !was_enabled && now_enabled && current == check_id ? primary_id : current;
+}
+
 /* D-pad and stick both produce cardinal directions.  Vertical keys win when the user presses two
    directions in one poll; a lone press is the normal path. */
 inline HomeMoveDirection HomeDirectionFromButtons(bool up, bool right, bool down, bool left) {

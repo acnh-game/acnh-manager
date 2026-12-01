@@ -1001,6 +1001,14 @@ void App::UpdateHomeState() {
     in.fresh_install = m_plan.action == install::PlanAction::Install && !m_have_state;
     in.newer_agent = !NewerAgentVersion().empty();
     m_home_kind = Classify(in);
+    const bool primary_enabled = m_home_kind != HomeKind::UpToDate;
+    if (m_home_primary_state_seen) {
+        m_focus = HomeFocusAfterPrimaryChange(
+            m_focus, m_home_primary_enabled, primary_enabled,
+            kActionPrimary, kActionCheckUpdate);
+    }
+    m_home_primary_enabled = primary_enabled;
+    m_home_primary_state_seen = true;
     if (m_trace_frames > 0) {
         Trace("home: kind=%d (found=%d supported=%d failed=%d repair=%d fresh=%d newer=%d)",
               static_cast<int>(m_home_kind), in.game_found ? 1 : 0, in.supported ? 1 : 0,

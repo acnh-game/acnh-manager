@@ -2863,6 +2863,7 @@ void TestHomeState() {
     using acnh_manager::ui::ForwarderActionBlocked;
     using acnh_manager::ui::HomeDirectionFromButtons;
     using acnh_manager::ui::HomeDirectionFromStick;
+    using acnh_manager::ui::HomeFocusAfterPrimaryChange;
     using acnh_manager::ui::HomeInputs;
     using acnh_manager::ui::HomeKind;
     using acnh_manager::ui::HomeMoveDirection;
@@ -2954,6 +2955,14 @@ void TestHomeState() {
     CHECK(MoveHomeFocus(home_focus, 2, HomeMoveDirection::Up) == 0);
     CHECK(MoveHomeFocus(home_focus, 0, HomeMoveDirection::Left) == 0);
     CHECK(MoveHomeFocus(home_focus, 0, HomeMoveDirection::Right) == 0);
+
+    /* A silent update check can turn the primary button from disabled into actionable while the
+       fallback focus is still on Check.  Move only in that exact transition; never steal focus
+       from another button the player selected. */
+    CHECK(HomeFocusAfterPrimaryChange(1, false, true, 0, 1) == 0);
+    CHECK(HomeFocusAfterPrimaryChange(30, false, true, 0, 1) == 30);
+    CHECK(HomeFocusAfterPrimaryChange(1, true, true, 0, 1) == 1);
+    CHECK(HomeFocusAfterPrimaryChange(1, false, false, 0, 1) == 1);
 
     /* Missing and disabled controls never become focus stops. */
     std::vector<Action> without_uninstall = {home_focus[0], home_focus[1], home_focus[3]};

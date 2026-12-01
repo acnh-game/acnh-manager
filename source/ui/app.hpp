@@ -584,6 +584,8 @@ private:
     bool m_last_failed{false};
     /* The record says installed, but the card no longer matches it. */
     bool m_files_incomplete{false};
+    bool m_home_primary_enabled{false};
+    bool m_home_primary_state_seen{false};
 
     env::EnvironmentReport m_report{};
     manifest::Manifest m_manifest{};
