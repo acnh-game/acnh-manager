@@ -269,10 +269,8 @@ def main(argv: list[str] | None = None) -> int:
             text = fetch(GUIDE_ROOT + script, MAX_JSON).decode("utf-8", "replace")
             report.check(MANIFEST_URL in text,
                          f"{script} reads the API release manifest")
-            report.check(
-                "https://api.lextuo.com/acnh/releases/" in text and
-                "manager/acnh-manager-${" in text,
-                f"{script} builds Manager downloads on the API host")
+            report.check("manager.url" in text,
+                         f"{script} uses the Manifest's manager.url")
             report.check("gitee.com" not in text,
                          f"{script} does not send guide downloads to Gitee")
             report.check("agent-files.json" not in text,
