@@ -257,8 +257,8 @@ python3 tools/make-store-package.py       # 产出 build/scratch/store/
 
 当前发布状态:1.0.1 的初始收录 PR #852 与 2.2.1 的升级 PR
 [#975](https://github.com/fortheusers/switch-hbas-repo/pull/975) 已合并;2.4.6 由
-[#1162](https://github.com/fortheusers/switch-hbas-repo/pull/1162) 提交,旧 #1080/#1161
-已关闭并由它替代,等待商店维护者合并。
+[#1163](https://github.com/fortheusers/switch-hbas-repo/pull/1163) 提交,旧
+#1080/#1161/#1162 已关闭并由它替代,等待商店维护者合并。
 
 ## 6. 托管与直链(API 正式源 + Gitee 镜像)
 
