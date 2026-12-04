@@ -10,12 +10,13 @@ import pathlib
 import urllib.error
 import urllib.request
 
-from release_paths import RAW_ROOT, nro_url
+from release_paths import agent_base_url, MANIFEST_URL, nro_url
 from served_manifest import strip_legacy_agent_compat
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 GUIDE_ROOT = "https://lextuo.com/acnh-chat-code/guide/"
+STATIC_ROOT = "https://api.lextuo.com/acnh/releases/"
 UPSTREAM_REPO = "https://switch.cdn.fortheusers.org/repo.json"
 MAX_JSON = 2 * 1024 * 1024
 MAX_NRO = 32 * 1024 * 1024
@@ -42,6 +43,16 @@ def fetch_json(url: str) -> dict:
     return value
 
 
+def http_status(url: str) -> int:
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "ACNH-Manager-distribution-check/1"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
 def app_version() -> str:
     for line in (REPO_ROOT / "Makefile").read_text().splitlines():
         if line.startswith("APP_VERSION") and ":=" in line:
@@ -62,14 +73,6 @@ def list_field(value: dict, name: str) -> list:
 def check_remote_agent_channel(report: "Report", manifest: dict, lock: dict) -> None:
     remote_agent = object_field(manifest, "agent")
     version = remote_agent.get("version")
-    commit = remote_agent.get("commit")
-    embedded = (
-        version == lock.get("agentVersion") and
-        commit == lock.get("commit")
-    )
-    if embedded:
-        report.check(True, "manifest Agent matches the embedded release lock")
-        return
 
     record_path = REPO_ROOT / "packaging" / "agent" / str(version) / "manifest.json"
     record = None
@@ -88,15 +91,15 @@ def check_remote_agent_channel(report: "Report", manifest: dict, lock: dict) -> 
     report.check(overlay_ok,
                  "remote Agent uses only the approved legacy compatibility fields")
     served["agent"] = served_agent
-    report.check(served == record,
+    expected_base = agent_base_url(str(version))
+    expected = dict(record)
+    expected["baseUrl"] = expected_base
+    report.check(served == expected,
                  "remote Agent manifest matches its immutable release record")
 
     base_url = manifest.get("baseUrl")
-    expected_base = (
-        f"{RAW_ROOT}packaging/agent/{version}/"
-    )
     if not report.check(base_url == expected_base,
-                        "remote Agent baseUrl is the versioned Gitee raw path"):
+                        "remote Agent baseUrl is the API versioned path"):
         return
     entries = {}
     for game in list_field(manifest, "games"):
@@ -119,6 +122,53 @@ def check_remote_agent_channel(report: "Report", manifest: dict, lock: dict) -> 
                      f"remote Agent {name} size matches")
         report.check(sha256_of(payload) == str(entry.get("sha256", "")).lower(),
                      f"remote Agent {name} hash matches")
+
+
+def check_static_mirror(report: "Report", version: str,
+                        local_nro: pathlib.Path) -> None:
+    local_manifest = REPO_ROOT / "packaging" / "static" / "agent-manifest.json"
+    manifest_bytes = local_manifest.read_bytes()
+    remote_manifest = fetch(STATIC_ROOT + "agent-manifest.json", MAX_JSON)
+    report.check(remote_manifest == manifest_bytes,
+                 "static Manifest matches the local signed bytes")
+
+    for name in ("agent-manifest.json.sig", "agent-manifest.json.ed25519.sig"):
+        report.check(
+            fetch(STATIC_ROOT + name, MAX_JSON) ==
+            (local_manifest.parent / name).read_bytes(),
+            f"static {name} matches the local bytes",
+        )
+
+    manifest = json.loads(remote_manifest)
+    agent = object_field(manifest, "agent")
+    agent_version = str(agent.get("version", ""))
+    agent_base = f"{STATIC_ROOT}agent/{agent_version}/"
+    entries = {}
+    for game in list_field(manifest, "games"):
+        if not isinstance(game, dict):
+            continue
+        for entry in list_field(game, "files"):
+            if isinstance(entry, dict) and isinstance(entry.get("name"), str):
+                entries[entry["name"]] = entry
+    for name in ("subsdk9", "main.npdm", "acnh-agent.version"):
+        entry = entries.get(name)
+        if not report.check(isinstance(entry, dict),
+                            f"static manifest records Agent {name}"):
+            continue
+        source = entry.get("source")
+        if not report.check(isinstance(source, str) and source,
+                            f"static Agent {name} has a source path"):
+            continue
+        payload = fetch(agent_base + source, MAX_NRO)
+        report.check(len(payload) == entry.get("size"),
+                     f"static Agent {name} size matches")
+        report.check(sha256_of(payload) == str(entry.get("sha256", "")).lower(),
+                     f"static Agent {name} hash matches")
+
+    static_nro = fetch(
+        STATIC_ROOT + f"manager/acnh-manager-{version}.nro", MAX_NRO)
+    report.check(sha256_of(static_nro) == sha256_of(local_nro.read_bytes()),
+                 "static Manager NRO matches the local release")
 
 
 class Report:
@@ -152,12 +202,48 @@ def main(argv: list[str] | None = None) -> int:
     lock = json.loads((REPO_ROOT / "packaging" / "agent-lock.json").read_text())
     release_url = nro_url(version)
 
-    print("\n[gitee]")
+    print("\n[api.lextuo.com]")
     try:
         release = fetch(release_url, MAX_NRO)
         report.check(sha256_of(release) == expected_hash,
-                     "versioned NRO matches the local release")
-        manifest = fetch_json(RAW_ROOT + "agent-manifest.json")
+                     "API versioned NRO matches the local release")
+        check_static_mirror(report, version, local_nro)
+        manifest = fetch_json(MANIFEST_URL)
+        check_remote_agent_channel(report, manifest, lock)
+        manager = manifest.get("manager")
+        report.check(isinstance(manager, dict), "API manifest carries a manager object")
+        if isinstance(manager, dict):
+            report.check(manager.get("version") == version,
+                         "API manager version matches APP_VERSION",
+                         f"remote={manager.get('version')} local={version}")
+            report.check(manager.get("url") == release_url,
+                         "API manifest uses this release's versioned NRO URL")
+            report.check(manager.get("size") == expected_size,
+                         "API manager size matches")
+            report.check(str(manager.get("sha256", "")).lower() == expected_hash,
+                         "API manager hash matches")
+    except (OSError, ValueError, urllib.error.URLError) as error:
+        report.check(False, "API release endpoints are readable", str(error))
+
+    print("\n[gitee]")
+    try:
+        gitee_manifest = fetch(
+            "https://gitee.com/acnh-game/acnh-manager/raw/main/"
+            "agent-manifest.json", MAX_JSON)
+        report.check(
+            gitee_manifest == (REPO_ROOT / "agent-manifest.json").read_bytes(),
+            "Gitee Manifest matches the local signed bytes")
+        manifest = json.loads(gitee_manifest)
+        report.check(
+            fetch("https://gitee.com/acnh-game/acnh-manager/raw/main/"
+                  "agent-manifest.json.sig", MAX_JSON) ==
+            (REPO_ROOT / "agent-manifest.json.sig").read_bytes(),
+            "Gitee P-256 signature matches the local bytes")
+        report.check(
+            fetch("https://gitee.com/acnh-game/acnh-manager/raw/main/"
+                  "agent-manifest.json.ed25519.sig", MAX_JSON) ==
+            (REPO_ROOT / "agent-manifest.json.ed25519.sig").read_bytes(),
+            "Gitee Ed25519 signature matches the local bytes")
         check_remote_agent_channel(report, manifest, lock)
         manager = manifest.get("manager")
         report.check(isinstance(manager, dict), "manifest carries a manager object")
@@ -172,36 +258,37 @@ def main(argv: list[str] | None = None) -> int:
             report.check(str(manager.get("sha256", "")).lower() == expected_hash,
                          "manifest manager hash matches")
     except (OSError, ValueError, urllib.error.URLError) as error:
-        report.check(False, "Gitee release endpoints are readable", str(error))
+        report.check(False, "Gitee endpoints are readable", str(error))
 
     print("\n[sh1 guide]")
     try:
-        files = fetch_json(GUIDE_ROOT + "agent-files.json")
-        guide_agent = object_field(files, "agent")
-        report.check(guide_agent.get("version") == lock.get("agentVersion"),
-                     "SH1 Agent version matches the release lock",
-                     f"remote={guide_agent.get('version')} "
-                     f"lock={lock.get('agentVersion')}")
-        report.check(guide_agent.get("commit") == lock.get("commit"),
-                     "SH1 Agent commit matches the release lock")
-        guide_app = object_field(files, "app")
-        report.check(guide_app.get("version") == version,
-                     "agent-files.json app version matches",
-                     f"remote={guide_app.get('version')} local={version}")
-        entry = next((item for item in list_field(files, "files")
-                      if isinstance(item, dict)
-                      and item.get("name") == "acnh-manager.nro"), None)
-        report.check(isinstance(entry, dict),
-                     "agent-files.json lists acnh-manager.nro")
-        if isinstance(entry, dict):
-            report.check(entry.get("size") == expected_size,
-                         "SH1 NRO size matches")
-            report.check(str(entry.get("sha256", "")).lower() == expected_hash,
-                         "SH1 NRO hash matches")
-        guide_nro = fetch(GUIDE_ROOT + "switch/ACNH-Manager/acnh-manager.nro",
-                          MAX_NRO)
-        report.check(sha256_of(guide_nro) == expected_hash,
-                     "downloaded SH1 NRO matches")
+        for page in ("index.html", "how-to-install.html"):
+            report.check(http_status(GUIDE_ROOT + page) == 200,
+                         f"guide page is available: {page}")
+        for script in ("main.js", "how-to-install.js"):
+            text = fetch(GUIDE_ROOT + script, MAX_JSON).decode("utf-8", "replace")
+            report.check(MANIFEST_URL in text,
+                         f"{script} reads the API release manifest")
+            report.check(
+                "https://api.lextuo.com/acnh/releases/" in text and
+                "manager/acnh-manager-${" in text,
+                f"{script} builds Manager downloads on the API host")
+            report.check("gitee.com" not in text,
+                         f"{script} does not send guide downloads to Gitee")
+            report.check("agent-files.json" not in text,
+                         f"{script} no longer reads agent-files.json")
+        report.check(
+            http_status(GUIDE_ROOT + "agent-files.json") == 404,
+            "legacy guide agent-files.json is retired")
+        report.check(
+            http_status(GUIDE_ROOT + "switch/ACNH-Manager/acnh-manager.nro") == 404,
+            "legacy guide NRO copy is retired")
+        for name in ("subsdk9", "main.npdm", "acnh-agent.version"):
+            report.check(
+                http_status(
+                    GUIDE_ROOT +
+                    "atmosphere/contents/01006F8002326000/exefs/" + name) == 404,
+                f"legacy guide exefs copy is retired: {name}")
     except (OSError, ValueError, urllib.error.URLError) as error:
         report.check(False, "SH1 guide endpoints are readable", str(error))
 

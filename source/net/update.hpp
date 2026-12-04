@@ -47,6 +47,6 @@ UpdateCheckResult CheckForUpdate(const std::string &url, long timeout_seconds = 
 
 /* The same manifest the store package and an install use; see docs/release-process.md 6. */
 inline constexpr const char *kDefaultManifestUrl =
-    "https://gitee.com/acnh-game/acnh-manager/raw/main/agent-manifest.json";
+    "https://api.lextuo.com/acnh/releases/agent-manifest.json";
 
 }  // namespace acnh_manager::net

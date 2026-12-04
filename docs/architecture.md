@@ -606,7 +606,10 @@ DigiCert / ISRG / GlobalSign 等一长串),而镜像里的 libcurl 是 7.69.1,�
 
 ### 9.2 清单签名(内容可信的根)
 
-迁移窗口同时维护两套签名:
+迁移窗口同时维护两套签名。2.4.6 起把同一份 Manifest 发布到 Gitee 与 API：仓库根目录
+`agent-manifest.json` 供旧 Manager 发现版本，`packaging/static/agent-manifest.json` 上传 API。
+两者逐字节相同，`baseUrl` 和 `manager.url` 都指向 `api.lextuo.com`，旧 Manager 也会从 API
+下载实际文件。
 
 - 旧 P-256 私钥在 `~/.switch/acnh-manager-signing-key.pem`,对应
   `data/agent_pubkey.bin`;签名文件仍是 `agent-manifest.json.sig`,格式是
@@ -683,12 +686,14 @@ DigiCert / ISRG / GlobalSign 等一长串),而镜像里的 libcurl 是 7.69.1,�
 ### 9.4 语义边界
 
 - **检查失败不影响安装**:装什么由内嵌(或开发通道)清单决定,联网只提供"有没有更新的版本";
-- 目标地址是 `https://gitee.com/acnh-game/acnh-manager/raw/main/agent-manifest.json`
-  (仓库根目录那份,由导入工具随发布记录一起刷新,与商店包、内嵌 payload 同源);
+- 2.4.6 起的默认目标是
+  `https://api.lextuo.com/acnh/releases/agent-manifest.json`。2.4.6 之前的 Manager 仍从
+  Gitee 读取同一份最新 Manifest，再按其中的 API URL 下载；
 - 根清单可带可选的 `manager` 自更新对象;NRO 内嵌的清单刻意不带它,避免"NRO 包含自身未来
   哈希"的循环。远端没有该对象时,更新中心只把 Manager 一行标成"更新信息不可用",不影响检查
   Game Agent 或继续安装;
-- 地址是编译期常量:换托管方 = 重新发一版 NRO。
+- 地址是编译期常量:旧版 Manager 固定读取 Gitee 镜像，2.4.6 及之后固定读取 API；
+  后续换地址仍需重新发布 Manager NRO。
 
 ## 10. 退出路径与 hbl 的进程复用
 

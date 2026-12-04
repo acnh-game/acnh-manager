@@ -25,8 +25,17 @@
 
 - `description` 保持**英文一句话**(`Installer and manager for …`):它同时是商店搜索的索引字段
   (Sphaira 用 title / author / description 匹配关键词);
-- `details` 与 `changelog` 写**中英双语、中文在前**(空行分隔),两边都保持简短:
-  ① 做什么 + 可一键删除;② 只支持 ACNH 3.0.3、逐文件 SHA-256 校验;
+- `details` 与 `changelog` 均写**中英双语**，商店工具按“中文正文、空行、英文正文”输出；
+- `details` 的内容已经定稿并**冻结**：以后不随版本发布更新。它只说明 ACNH-Manager 的安装/管理用途
+  和 Game Agent 的游戏内增强能力，不记录具体版本、内部协议、清单或发布源细节；
+- `changelog` 固定使用一行格式：
+
+  ```text
+  <版本号> - <一句话说明本次最重要或用户可见的改动>
+  ```
+
+  每次发布必须直接替换为当前 `APP_VERSION` 的最新内容，只保留最后一个版本的变化；不得追加或
+  保留之前版本的 changelog。历史版本由 Git tag 与对应 release notes 保存；
 - **为什么要写两遍**:商店目录每个字段只有一份文本,客户端原样显示 —— Sphaira 的 `_i18n` 只作用于它自己的
   界面标签(`version:` / `updated:` / `category:` …)与分类名,不会翻译条目文案(官方客户端 hb-appstore 同理)。
   实测官方仓库 497 个包里 `description` 含中日韩文字的 **0** 个、`details` 只有 **2** 个,所以双语是同时照顾
@@ -35,20 +44,20 @@
 
 ## 上架检查清单
 
-- [ ] `packaging/listing.json` 的中英文案与当前功能一致(尤其"当前支持范围");
+- [ ] `packaging/listing.json` 的 details 保持冻结；changelog 只有当前 `APP_VERSION` 的一行中英文改动；
 - [x] `assets/icon.png` 与 `assets/screen.png`(横幅)都是最新设计稿;
 - [x] 截图已更新为 2.2.1 英文界面(`assets/screenshots/`,真机四张;2.2.2 至 2.4.5 沿用);
 - [ ] `packaging/nro/acnh-manager-<版本>.nro` 与本次构建逐字节一致;`pkgbuild.json` 的 update
       资产指向同一版本：
-      `https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/nro/acnh-manager-<版本>.nro`。
+      `https://api.lextuo.com/acnh/releases/manager/acnh-manager-<版本>.nro`。
       该文件永久保留，不能被后续版本覆盖；
 - [ ] 本地测试仓库(`repo.json` + Sphaira 自定义商店源)能完成搜索→安装→更新→卸载;
 - [ ] PR 里带上 `icon.png`(必需)与 `screen.png`/截图(推荐)。
 
-当前发布动作:2.4.5 的代码、重新生成的 forwarder、双签材料、内嵌 Agent 1.15.4 和版本化 NRO
-发布后，需要把商店 PR #1080 原地更新到 `acnh-manager-2.4.5.nro`。1.0.1 的初始收录 PR #852
+当前发布动作:2.4.6 的代码、重新生成的 forwarder、双签材料、内嵌 Agent 1.15.8 和版本化 NRO
+发布后，需要把商店 PR #1080 原地更新到 `acnh-manager-2.4.6.nro`。1.0.1 的初始收录 PR #852
 与 2.2.1 的升级 PR #975 已合并；2.4.2 之后的 Manager 更新持续复用 PR #1080。下表的未勾选项
-表示本次 2.4.5 上架前仍需完成的发布动作，不代表功能未实现。
+表示本次 2.4.6 上架前仍需完成的发布动作，不代表功能未实现。
 
 PR 里该带的文件(其余都是构建期产物,按上游 README 排除):
 

@@ -46,6 +46,7 @@
 #include "install/title_name.hpp"
 #include "install/transfer_queue.hpp"
 #include "net/update_policy.hpp"
+#include "net/update.hpp"
 #include "net/ed25519.hpp"
 #include "util/json.hpp"
 #include "util/size_text.hpp"
@@ -263,7 +264,7 @@ std::string SampleManifest() {
   "generated": "2026-09-17T00:00:00Z",
   "app": { "minVersion": "0.1.0" },
   "agent": { "version": "0.11.0", "commit": "4ac89fd403b7", "dirty": false, "buildFlags": 2 },
-  "baseUrl": "https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/agent/0.11.0/",
+  "baseUrl": "https://api.lextuo.com/acnh/releases/agent/0.11.0/",
   "changelog": "test fixture",
   "games": [
     {
@@ -1902,6 +1903,11 @@ void TestSha256() {
     CHECK(Sha256::ToHex(streaming.Finish()) == Sha256Hex(payload));
 }
 
+void TestUpdateEndpoints() {
+    CHECK(std::string(acnh_manager::net::kDefaultManifestUrl) ==
+          "https://api.lextuo.com/acnh/releases/agent-manifest.json");
+}
+
 void TestTimeFormat() {
     using acnh_manager::util::FormatUnixTimeUtc;
     CHECK(FormatUnixTimeUtc(0) == "1970-01-01T00:00:00Z");
@@ -2672,8 +2678,14 @@ void TestForwarderPackage() {
     const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)),
                                           std::istreambuf_iterator<char>());
     CHECK(!bytes.empty());
-    CHECK(acnh_manager::util::Sha256Hex(bytes.data(), bytes.size()) ==
-          "aee4e4813e6182ab1b81b64b8cfcb38c5daed9a1787304694cd4032985da0b5c");
+    const std::string digest =
+        acnh_manager::util::Sha256Hex(bytes.data(), bytes.size());
+    std::ifstream metadata("../data/forwarder_nsp_meta.bin", std::ios::binary);
+    CHECK(metadata.good());
+    const std::string metadata_text((std::istreambuf_iterator<char>(metadata)),
+                                    std::istreambuf_iterator<char>());
+    CHECK(metadata_text.find("\"nspSha256\": \"" + digest + "\"") !=
+          std::string::npos);
 
     install::MemorySource source;
     std::string error;
@@ -3804,6 +3816,7 @@ int main() {
     TestListView();
     TestStrings();
     TestSha256();
+    TestUpdateEndpoints();
     TestTimeFormat();
     TestActions();
     TestHeaderTabs();

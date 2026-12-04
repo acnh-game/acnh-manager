@@ -11,7 +11,7 @@
     "dirty": false,
     "buildFlags": 2
   },
-  "baseUrl": "https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/agent/1.15.8/",
+  "baseUrl": "https://api.lextuo.com/acnh/releases/agent/1.15.8/",
   "changelog": "",
   "games": [
     {
@@ -50,10 +50,10 @@
     }
   ],
   "manager": {
-    "version": "2.4.5",
-    "url": "https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/nro/acnh-manager-2.4.5.nro",
-    "size": 4352141,
-    "sha256": "11d7acd4127ae1cdc2766fa3b1f73846202c2cc9c033d422863ed14431b477d3",
+    "version": "2.4.6",
+    "url": "https://api.lextuo.com/acnh/releases/manager/acnh-manager-2.4.6.nro",
+    "size": 4360333,
+    "sha256": "626013e3cb82177872e24b02ab319cdaff594e33e1b72fc019ba80011a323d80",
     "changelog": ""
   }
 }

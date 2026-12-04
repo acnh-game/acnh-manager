@@ -3,6 +3,10 @@
 # NRO, Agent release lock, embedded data/, or APP_VERSION.
 set -euo pipefail
 
+echo "error: the legacy Gitee Agent channel publisher is disabled after 2.4.6." >&2
+echo "       Release the Agent, rebuild the API manifest, and use publish-static-release.py." >&2
+exit 2
+
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
 workspace_dir="$(cd "${repo_dir}/../.." && pwd)"
 agent_dir="${ACNH_AGENT_DIR:-${workspace_dir}/src/acnh-agent}"

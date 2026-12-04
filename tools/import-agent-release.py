@@ -23,9 +23,10 @@ Agent without a new NRO:
                                            release.json / release.json.sig
   data/manifest.bin                      embedded release manifest (json text)
   data/<name>.bin                        embedded payload files (renamed build inputs)
-  agent-manifest.json                    the record's manifest again, at the repo root: this is
-                                         what the in-app update check fetches (Gitee raw), so a
-                                         new import is what makes the app see a newer agent
+  agent-manifest.json                    a temporary served view rebuilt by the release
+                                         pipeline; 2.4.6+ replaces it with a frozen Gitee
+                                         compatibility bridge and publishes the canonical API
+                                         manifest under packaging/static/
 `data/` is devkitPro's DATA directory: the build turns each file into a symbol of the same
 name (`subsdk9.bin` -> `subsdk9_bin` / `subsdk9_bin_size`) and links it into the NRO's
 .rodata.  That is why the official channel needs neither romfs nor devoptab nor any service,
@@ -60,6 +61,7 @@ from agent_release import (
     sha256_of,
     validate_release_evidence,
 )
+from release_paths import agent_base_url
 from served_manifest import build_served_manifest, with_legacy_agent_compat
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -81,6 +83,11 @@ DEFAULT_BUILD_ID = "FF1D1C05670DB6021C85B624A710B963"
 def fail(message: str) -> int:
     print(f"REFUSED: {message}", file=sys.stderr)
     return 2
+
+
+def copy_if_different(source: pathlib.Path, destination: pathlib.Path) -> None:
+    if source.resolve() != destination.resolve():
+        shutil.copyfile(source, destination)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -255,11 +262,11 @@ def main(argv: list[str] | None = None) -> int:
         "release.json": record_dir / "release.json",
         "release.json.sig": record_dir / "release.json.sig",
     }
-    shutil.copyfile(args.nso, record_files["subsdk9"])
-    shutil.copyfile(args.npdm, record_files["main.npdm"])
+    copy_if_different(args.nso, record_files["subsdk9"])
+    copy_if_different(args.npdm, record_files["main.npdm"])
     record_files["acnh-agent.version"].write_bytes(args.version_json.read_bytes())
-    shutil.copyfile(args.release_json, record_files["release.json"])
-    shutil.copyfile(args.release_signature, record_files["release.json.sig"])
+    copy_if_different(args.release_json, record_files["release.json"])
+    copy_if_different(args.release_signature, record_files["release.json.sig"])
 
     # (2) Embedded payload: renamed copies of the record above, placed in devkitPro's DATA
     #     directory so bin2s turns them into .rodata symbols at build time.
@@ -283,11 +290,8 @@ def main(argv: list[str] | None = None) -> int:
             "version": agent_version,
             "commit": release_identity["commit"],
         },
-        # Where the files of this release are published: the record below, served by Gitee's
-        # raw endpoint from `main`.  The project is hosted on Gitee (no separate file server),
-        # and `files[].source` is relative to this prefix.
-        "baseUrl": (f"https://gitee.com/acnh-game/acnh-manager/raw/main/"
-                    f"packaging/agent/{agent_version}/"),
+        # `files[].source` is relative to the versioned static release directory.
+        "baseUrl": agent_base_url(agent_version),
         "changelog": "",
         "games": [
             {
@@ -327,8 +331,16 @@ def main(argv: list[str] | None = None) -> int:
         ],
     }
     # The record keeps the original file name; the embedded copy is renamed manifest.bin.
+    # Re-importing an existing immutable record must not rewrite it merely to change its public
+    # base URL.  Published Manifest generation applies the API/Gitee address split separately.
+    record_manifest = record_dir / "manifest.json"
+    record_already_exists = record_manifest.is_file()
     manifest_text = json.dumps(manifest, indent=2) + "\n"
-    (record_dir / "manifest.json").write_text(manifest_text)
+    if record_already_exists:
+        manifest_text = record_manifest.read_text(encoding="utf-8")
+        manifest = json.loads(manifest_text)
+    else:
+        record_manifest.write_text(manifest_text)
     if args.remote_only:
         served = build_served_manifest(manifest, previous_manager)
         latest_path.write_text(json.dumps(served, indent=2) + "\n")

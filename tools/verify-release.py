@@ -49,7 +49,7 @@ from agent_release import (
     validate_lock_evidence,
     validate_release_evidence,
 )
-from release_paths import nro_url
+from release_paths import agent_base_url, nro_url
 from served_manifest import LEGACY_AGENT_COMPAT, strip_legacy_agent_compat
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -119,12 +119,11 @@ class Report:
         return ok
 
 
-def check_manifest_signature(report: Report) -> None:
+def check_manifest_signature(report: Report, manifest: pathlib.Path, label: str) -> None:
     """Both transition signatures must be present and valid.  The legacy `.sig` is what an
     already-shipped P-256-only Manager reads to upgrade; the Ed25519 sidecar is what the
     transition build prefers from then on."""
-    print("\n[7] served manifest signatures")
-    manifest = REPO_ROOT / "agent-manifest.json"
+    print(f"\n[7] {label} signatures")
     p256_signature = manifest.with_name(manifest.name + ".sig")
     ed25519_signature = manifest.with_name(manifest.name + ".ed25519.sig")
     p256_pubkey = REPO_ROOT / "data" / "agent_pubkey.bin"
@@ -177,24 +176,37 @@ def check_manifest_signature(report: Report) -> None:
         report.check(result.returncode == 0, "the Ed25519 signature verifies", detail)
 
 
-def check_published_agent(report: Report, canonical: dict) -> None:
-    """Verify a served Agent that is newer than the payload embedded in this NRO."""
-    print("\n[3b] served Agent channel")
-    agent = canonical.get("agent")
-    games = canonical.get("games")
+def check_served_manifest(report: Report, path: pathlib.Path, expected_version: str,
+                          allow_legacy_compat: bool, label: str) -> None:
+    """Verify one served manifest against its immutable Agent record."""
+    print(f"\n[3b] {label}")
+    if not report.check(path.is_file(), f"{show(path)} exists"):
+        return
+    try:
+        served = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        report.check(False, f"{label} is valid JSON", str(error))
+        return
+    if not report.check(isinstance(served, dict), f"{label} is an object"):
+        return
+    served_without_manager = dict(served)
+    manager_entry = served_without_manager.pop("manager", None)
+    agent = served_without_manager.get("agent")
+    games = served_without_manager.get("games")
     if not report.check(isinstance(agent, dict), "served Agent metadata is an object"):
         return
     version = agent.get("version")
     if not report.check(isinstance(version, str) and version,
                         "served Agent version is a non-empty string"):
         return
-    base_url = canonical.get("baseUrl")
-    expected_base = (
-        "https://gitee.com/acnh-game/acnh-manager/raw/main/"
-        f"packaging/agent/{version}/"
-    )
+    if not report.check(version == expected_version,
+                        f"{label} uses Agent {expected_version}",
+                        f"actual {version}"):
+        return
+    base_url = served_without_manager.get("baseUrl")
+    expected_base = agent_base_url(version)
     if not report.check(base_url == expected_base,
-                        "served Agent baseUrl is the versioned Gitee raw path",
+                        "served Agent baseUrl is the API versioned path",
                         f"actual {base_url!r}"):
         return
     record_dir = REPO_ROOT / "packaging" / "agent" / version
@@ -207,8 +219,17 @@ def check_published_agent(report: Report, canonical: dict) -> None:
     except (OSError, json.JSONDecodeError) as error:
         report.check(False, "served Agent record manifest is valid JSON", str(error))
         return
-    report.check(record == canonical,
-                 "served Agent manifest equals its immutable release record")
+    expected = dict(record)
+    expected["baseUrl"] = expected_base
+    if allow_legacy_compat:
+        normalized_agent, overlay, overlay_ok = strip_legacy_agent_compat(
+            served_without_manager.get("agent"), expected.get("agent"))
+        report.check(overlay_ok,
+                     "Gitee bridge uses only the approved legacy Agent compatibility fields",
+                     f"overlay={overlay!r}")
+        served_without_manager["agent"] = normalized_agent
+    report.check(served_without_manager == expected,
+                 f"{label} Agent fields equal its immutable release record")
 
     if not report.check(isinstance(games, list) and games,
                         "served Agent manifest lists at least one game"):
@@ -237,6 +258,23 @@ def check_published_agent(report: Report, canonical: dict) -> None:
                      f"served Agent {name} size matches the manifest")
         report.check(sha256_of(path) == str(entry.get("sha256", "")).lower(),
                      f"served Agent {name} hash matches the manifest")
+
+    if not report.check(isinstance(manager_entry, dict),
+                        f"{label} carries its Manager self-update object"):
+        return
+    manager_version = manager_entry.get("version")
+    report.check(manager_version == app_version(),
+                 f"{label} Manager version matches APP_VERSION",
+                 f"actual {manager_version}")
+    report.check(manager_entry.get("url") == nro_url(app_version()),
+                 f"{label} Manager URL uses api.lextuo.com",
+                 f"actual {manager_entry.get('url')!r}")
+    nro = REPO_ROOT / "packaging" / "nro" / f"acnh-manager-{app_version()}.nro"
+    if report.check(nro.is_file(), f"{label} Manager NRO exists locally"):
+        report.check(manager_entry.get("size") == nro.stat().st_size,
+                     f"{label} Manager size matches the NRO")
+        report.check(str(manager_entry.get("sha256", "")).lower() == sha256_of(nro),
+                     f"{label} Manager SHA-256 matches the NRO")
 
     version_path = record_dir / "acnh-agent.version"
     release_path = record_dir / "release.json"
@@ -388,64 +426,20 @@ def main(argv: list[str] | None = None) -> int:
     report.check((args.data / "manifest.bin").read_bytes() ==
                  (record_dir / "manifest.json").read_bytes(),
                  "manifest.bin equals the record's manifest.json")
-    # The update check fetches the repo root copy over Gitee's raw endpoint.  It may publish a
-    # newer Agent than the payload embedded in this Manager, so verify that immutable remote
-    # record separately while keeping data/ and the NRO bound to the embedded release lock.
-    latest = REPO_ROOT / "agent-manifest.json"
-    latest_json = None
-    latest_error = ""
-    if latest.is_file():
-        try:
-            latest_json = json.loads(latest.read_text())
-        except (OSError, json.JSONDecodeError) as error:
-            latest_error = str(error)
-    if report.check(isinstance(latest_json, dict),
-                    "agent-manifest.json (read by the in-app update check) is a JSON object",
-                    latest_error):
-        served_without_manager = dict(latest_json)
-        manager_entry = served_without_manager.pop("manager", None)
-        served_agent, legacy_overlay, legacy_ok = strip_legacy_agent_compat(
-            served_without_manager.get("agent"), manifest.get("agent"))
-        if legacy_overlay:
-            report.check(
-                legacy_ok,
-                "served manifest uses only the approved legacy Agent compatibility fields",
-                f"overlay={legacy_overlay!r}")
-            served_without_manager["agent"] = served_agent
-        if served_without_manager == manifest:
-            report.check(True,
-                         "served manifest agent/game fields equal the embedded release record")
-        else:
-            report.check(True,
-                         "served manifest advertises a distinct Agent release channel")
-            check_published_agent(report, served_without_manager)
-        if manager_entry is not None:
-            manager_version = manager_entry.get("version")
-            url = manager_entry.get("url", "")
-            marker = "/raw/main/"
-            report.check(isinstance(manager_version, str) and manager_version == app_version(),
-                         "served manager version matches APP_VERSION")
-            expected_url = nro_url(app_version())
-            report.check(url == expected_url,
-                         "served manager URL is this release's versioned NRO path",
-                         f"actual {url!r}")
-            if marker in url:
-                nro = REPO_ROOT / url.split(marker, 1)[1]
-                inside_repo = False
-                try:
-                    nro.resolve().relative_to(REPO_ROOT.resolve())
-                    inside_repo = True
-                except ValueError:
-                    pass
-                if (report.check(inside_repo, "served manager path stays inside the repository") and
-                        report.check(nro.is_file(),
-                                     f"served manager NRO exists: {show(nro)}")):
-                    report.check(manager_entry.get("size") == nro.stat().st_size,
-                                 "served manager size matches the NRO")
-                    report.check(str(manager_entry.get("sha256", "")).lower() == sha256_of(nro),
-                                 "served manager SHA-256 matches the NRO")
-        else:
-            print("  skip no manager self-update object in the served manifest")
+    check_served_manifest(
+        report,
+        REPO_ROOT / "agent-manifest.json",
+        lock["agentVersion"],
+        True,
+        "Gitee served manifest",
+    )
+    check_served_manifest(
+        report,
+        REPO_ROOT / "packaging" / "static" / "agent-manifest.json",
+        lock["agentVersion"],
+        True,
+        "API canonical manifest",
+    )
     for name, data_name in PAYLOAD_MAP.items():
         path = args.data / data_name
         if not report.check(path.is_file(), f"{data_name} exists"):
@@ -522,7 +516,13 @@ def main(argv: list[str] | None = None) -> int:
             print("  note the NRO stamp says -dirty: the repo was dirty at build time (not a release)")
 
     check_third_party(report)
-    check_manifest_signature(report)
+    check_manifest_signature(
+        report, REPO_ROOT / "agent-manifest.json", "Gitee served manifest")
+    check_manifest_signature(
+        report,
+        REPO_ROOT / "packaging" / "static" / "agent-manifest.json",
+        "API canonical manifest",
+    )
     print()
     if report.failures:
         print(f"{report.checks} checks, {len(report.failures)} failed:"

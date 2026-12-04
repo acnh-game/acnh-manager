@@ -8,8 +8,8 @@
 #   3) release gate + import -> packaging/agent-lock.json, packaging/agent/<ver>/, data/
 #   4) compile hbl from source and generate the forwarder NSP
 #   5) build the NRO (data/ is embedded into .rodata)
-#   6) publish the NRO into packaging/nro/ (that raw URL is what players and the store fetch)
-#   7) dual-sign the served manifest (legacy .sig + .ed25519.sig)
+#   6) publish the NRO into packaging/nro/ and build API + frozen Gitee manifests
+#   7) dual-sign both manifests (legacy .sig + .ed25519.sig)
 #   8) verify: lock <-> release record <-> data/ <-> NRO <-> signature
 #   9) build the store package
 #
@@ -261,23 +261,29 @@ else
     step "4/9-5/9 skipping the forwarder and NRO build"
 fi
 
-step "6/9 publish the NRO into packaging/nro/ (served by Gitee raw; the store links here)"
+step "6/9 publish the NRO into packaging/nro/ and build both served manifests"
 if [ "${skip_nro}" -eq 0 ]; then
     mkdir -p "${repo_dir}/packaging/nro"
     cp "${repo_dir}/acnh-manager.nro" "${repo_dir}/packaging/nro/acnh-manager-${app_version}.nro"
     echo "  packaging/nro/acnh-manager-${app_version}.nro <- acnh-manager.nro"
     echo "  commit it: this immutable URL is used by the signed manifest and this version's store PR"
-    python3 "${repo_dir}/tools/update-manager-manifest.py" \
-        --version "${app_version}" \
+    python3 "${repo_dir}/tools/build-release-manifests.py" \
+        --manager-version "${app_version}" \
         --nro "${repo_dir}/packaging/nro/acnh-manager-${app_version}.nro"
 else
     echo "  skipped with --skip-nro"
 fi
 
-step "7/9 dual-sign the served manifest (legacy P-256 + Ed25519)"
+step "7/9 dual-sign the mirrored Gitee/API manifest"
 python3 "${repo_dir}/tools/sign-manifest.py" \
     --key "${signing_key}" \
     --ed25519-key "${ed25519_signing_key}"
+cp "${repo_dir}/agent-manifest.json" \
+    "${repo_dir}/packaging/static/agent-manifest.json"
+cp "${repo_dir}/agent-manifest.json.sig" \
+    "${repo_dir}/packaging/static/agent-manifest.json.sig"
+cp "${repo_dir}/agent-manifest.json.ed25519.sig" \
+    "${repo_dir}/packaging/static/agent-manifest.json.ed25519.sig"
 
 step "8/9 verify: lock <-> release record <-> data/ <-> NRO <-> signature"
 if [ "${skip_nro}" -eq 0 ]; then
@@ -294,7 +300,7 @@ else
 fi
 
 echo
-echo "Manager build and Gitee assets are ready."
-echo "The release is not complete until the guide/SH1 channel is synced."
+echo "Manager build, API assets, and Gitee compatibility bridge are ready."
+echo "The release is not complete until the API static release is uploaded and verified."
 echo "After committing and deploying the guide, run:"
 echo "  python3 tools/check-distribution.py"

@@ -22,8 +22,8 @@
 | 3 | 发布门控 + 导入 | 验证 Agent `release.json.sig`,并交叉核对版本、协议、ABI、构建标志、NSO 哈希、游戏 profile/title/build;见第 2 节 |
 | 4 | 用固定容器从 hbl 源码编译 loader 并生成 forwarder NSP | 仓库不保存编译后的 loader 二进制;源码与产物哈希进入 provenance |
 | 5 | 构建 NRO(`data/` 经 bin2s 进 `.rodata`) | 与普通构建同一条命令 |
-| 6 | 写不可变的 `packaging/nro/acnh-manager-<APP_VERSION>.nro`,并把版本/大小/SHA-256 与该版本 URL 写入根清单 `manager` 对象 | 文件是审计归档、Manager 自更新目标和商店 PR 的 update 来源;同名文件不得被后续版本覆盖 |
-| 7 | **给根目录的 `agent-manifest.json` 双签**(`tools/sign-manifest.py`) | 同时生成旧 P-256 `.sig` 和 Ed25519 `.ed25519.sig`;漏任一份 = 一类客户端把清单当垃圾丢掉。P-256 路径用 `--key` / `ACNH_MANAGER_SIGNING_KEY`,Ed25519 路径用 `--ed25519-key` / `ACNH_SIGNING_KEY`,缺任一把都直接拒绝 |
+| 6 | 写不可变的 `packaging/nro/acnh-manager-<APP_VERSION>.nro`,并生成同一份当前版本 Manifest | Gitee 与 API 使用逐字节相同的清单，含当前 Agent；`baseUrl` 和 `manager.url` 都指向 API |
+| 7 | **双签并镜像 Manifest**(`tools/sign-manifest.py`) | 对根 Manifest 同时生成旧 P-256 `.sig` 和 Ed25519 `.ed25519.sig`，再把清单与两份签名原样复制到 `packaging/static/` |
 | 8 | 自检 `tools/verify-release.py` | 见第 3 节;自检同时验签,抓"清单改了没重签" |
 | 9 | 打商店包 | `tools/make-store-package.py` |
 
@@ -44,17 +44,16 @@ git commit -m "release: prepare forwarder for <版本>"
 第一阶段按当前 `APP_VERSION` 重建 forwarder 并立即提交。第二阶段从干净树读取
 `packaging/agent-lock.json` 中的现有 agent 版本,不要求 agent 当前 HEAD、工作树状态或原始 NPDM
 与发布锁一致,不重跑 agent 构建,也不导入 agent payload;它只构建 Manager NRO、刷新根清单的
-`manager` 对象、双签并执行完整发布自检。
+API/Gitee 两份清单、分别双签并执行完整发布自检。
 
 新 Manager 的安装边界只看“是不是我们签名的包、文件是否完整、是否声明支持当前游戏”。
 Agent 版本、协议、ABI、dirty 和 build flags 只作为发布元数据，不再是安装兼容门槛。
-已经发布的老 Manager 二进制仍然硬编码认识 `buildFlags=2`，因此第一次迁移仍需先让它升级；
-这是旧客户端的兼容限制，不是新 Manager 要继续继承的规则。
+已经发布的老 Manager 仍然硬编码认识 `buildFlags=2`，所以 Gitee/API 共用的 Manifest 保留这层
+兼容视图。接口中的 Agent 与文件哈希仍来自当前正式 Agent 记录。
 
-因此**第一个过渡发布必须走 `--manager-only`**,保留 legacy agent lock,让旧 Manager 仍能验签、
-读取 `manager` 自更新对象并升级。新 Manager 铺开后才运行完整的 Agent 发布链。不能把新 Manager
-与硬化 Agent 塞进同一个第一次发布，否则旧 Manager 会因不认识新 Agent 的 build flags 而拒绝
-整份清单，连 Manager 自更新入口都看不到。
+Manager 2.4.6 直接内嵌 Agent 1.15.8。旧 Manager 从 Gitee 看到同一份最新 Manifest 后，
+按其中的 API URL 下载 Agent/Manager；2.4.6 启动后直接读取 API Manifest。以后每次发布仍同时更新
+Gitee 和 API，Gitee 只是旧 Manager 的发现入口，不会形成第二套版本事实。
 
 `--manager-only` 不重建 forwarder,并在构建前用 `jq` 强制检查
 `forwarder_nsp_meta.displayVersion == APP_VERSION`;发布自检还会再次检查。forwarder 必须在
@@ -64,13 +63,13 @@ agent 仓库已有开发提交、但这些提交尚未形成新的正式发布�
 `--allow-dirty` 是开发期开关(例如只想验证链本身能否跑通):它只把"本仓库干净"这一条降级成警告,
 打出的 NRO 构建戳会带 `-dirty` —— 看到那个标志就说明这份产物不是发布件。
 
-链条跑完还有四件**人工**动作(工具不替你推任何东西,也不会自动改远端):
+链条跑完还有三件**人工**动作(工具不替你推任何东西,也不会自动改远端):
 
 1. 提交这一轮的产物:内嵌清单/payload、forwarder 的 `data/forwarder_nsp.bin` 与
    `data/forwarder_nsp_meta.bin`、`packaging/agent/<版本>/`、`packaging/agent-lock.json`、
    `packaging/nro/acnh-manager-<版本>.nro`、
-   带 `manager` 对象的 `agent-manifest.json`、
-   `agent-manifest.json.sig` 与 `agent-manifest.json.ed25519.sig`;
+   Gitee/API 共用的 `agent-manifest.json` 与两份根签名、
+   `packaging/static/agent-manifest.json` 与两份 API 签名;
 2. 分支与 tag 都要同时推到两个远端:
 
    ```bash
@@ -80,33 +79,23 @@ agent 仓库已有开发提交、但这些提交尚未形成新的正式发布�
    ```
 3. 可选:`gitee release create --tag v<版本> -n "ACNH-Manager <版本>" -b "<说明 + raw 下载地址>"`
    建一个给人看的发行版页面。
-4. **同步指南页兜底**(另一个仓库,单独提交、单独部署):
+Manager/Agent 发布**不修改指南站发布数据**：指南页直接读取 API 的签名 Manifest 和
+`manager.url`。不要求同步 NRO、Agent 三件套或 `agent-files.json` 到指南站仓库；
+只有页面代码本身变化时才单独构建、提交和部署指南站。
 
-   ```bash
-   python3 tools/sync-guide-fallback.py --dry-run   # 先看会改哪些文件
-   python3 tools/sync-guide-fallback.py            # 默认写到 ../acnh-chat-code-guide/public/
-   ```
+**没 push 就等于没发布**:旧版 Manager 仍从 Gitee 读取清单，2.4.6 及之后读取 API。
+Gitee 清单、API 清单或任一签名留在本地时，相应客户端会把更新入口当作不可用。
 
-   它按 **SD 卡同款目录结构**写入指南页自己的副本 ——
-   `switch/ACNH-Manager/acnh-manager.nro`(与卡上同名,玩家下载后不用改名)与
-   `atmosphere/contents/01006F8002326000/exefs/{subsdk9,main.npdm,acnh-agent.version}` —— 并刷新页面
-   运行时读的 `agent-files.json`(版本 / 大小 / sha256 / 路径)。每个文件在写入前都用发布锁与发布记录的
-   哈希核对过,所以"指南页发什么"和"App 装什么"不会悄悄分叉。**工具不碰 git**:在指南页仓库里自己
-   提交,再按它的 README 部署 `dist/`。
-
-**没 push 就等于没发布**:App 读的是 Gitee raw 上已推送的内容,清单与签名留在本地时线上表现为
-"检查失败: 清单签名校验失败 / 清单不可用"。
-
-Gitee push 仍不等于全渠道发布完成。指南站部署到 `sh1` 后必须运行：
+Gitee push 仍不等于全渠道发布完成。API 上传并回读通过后必须运行：
 
 ```bash
 python3 tools/check-distribution.py
 ```
 
-它核对本地版本化 NRO、Gitee 同版本 NRO 与 Manager 清单、SH1 指南站 NRO 和
-`agent-files.json`。官方商店版本单独打印为 current/PENDING；只有显式传入
+它核对本地版本化 NRO、API Manifest、Gitee 镜像、指南页的 API 接入状态，并确认旧
+`agent-files.json`/本地 NRO 路径已经退役。官方商店版本单独打印为 current/PENDING；只有显式传入
 `--require-store` 才把商店落后视为失败。只有本命令对自有渠道返回成功后，才能报告
-”全渠道发布完成“。`tools/release.sh` 本身只负责构建和 Gitee 资产，结束时不会再声称整次
+”全渠道发布完成“。`tools/release.sh` 本身只负责构建、API 静态目录和 Gitee 输入，结束时不会再声称整次
 发布已经完成。
 
 ## 2. 门控与导入(第 3 步的细节)
@@ -163,26 +152,16 @@ agent-manifest.json.ed25519.sig    Ed25519 签名(当前客户端强制验证)
 (commit `dafd394c90f1`, tag `release-1.15.4`, release `buildFlags=262`)。新安装、离线安装
 与远端更新通道因此都提供 1.15.4。
 
-### 2.1 只发布远端 Agent 更新通道
+2.4.6 的发布锁与内嵌 payload 为 `acnh-agent 1.15.8`
+(commit `aab5b09dc14b`, tag `release-1.15.8`, release `buildFlags=262`)。Manager 自身改用
+`api.lextuo.com`；Gitee 与 API 继续共同发布当前 Agent/Manager Manifest。
 
-已安装的当前 Manager 能直接安装经过验签的新 Agent；不需要为了每个 Agent 补丁同步发布新
-Manager NRO。只更新远端通道时使用：
+### 2.1 后续只发布 Agent 通道
 
-```bash
-./tools/publish-agent-channel.sh
-```
-
-该流程要求 Manager 与 Agent 工作树都干净，且 `dist/acnh-3.0.3-verified/` 的签名清单、
-正式 release tag 与 tag 指向的完整 commit 三者一致；Agent main 可以在 tag 后有纯文档提交。
-它派生 `main.npdm`，通过
-`import-agent-release.py --remote-only` 写入 `packaging/agent/<新版本>/` 和根
-`agent-manifest.json`，保留当前 `manager` 自更新对象及旧 Manager 需要的兼容字段，然后双签并
-验证现有 NRO 内嵌的旧 Agent 仍与 `agent-lock.json`、`data/` 一致。
-
-这条路径**不修改** `APP_VERSION`、`packaging/agent-lock.json`、`data/`、现有
-`packaging/nro/acnh-manager-<APP_VERSION>.nro` 或指南页兜底 payload。新安装或离线回退仍使用
-Manager NRO 内嵌的旧 Agent；联网更新中心会看到新 Agent 并执行正常的下载、逐文件校验与安装。
-提交并双远端推送新发布记录、根清单和两份签名后，更新才真正上线。
+后续发布新 Agent 时，先完成 Agent 正式发布和导入门控，再由
+`build-release-manifests.py` 生成同一份当前版本清单，双签后同时更新 Gitee 与 API。
+旧流程 `publish-agent-channel.sh` 仍停用，因为它只改写根清单，既不上传 API，也不会同步
+`packaging/static/` 与发布顺序。
 
 ### 2.2 旧 Manager 的清单兼容层
 
@@ -200,8 +179,8 @@ Manager 2.3.2 仍强制要求根清单的 `agent` 对象同时包含 `dirty` 和
 Ed25519 双签，`verify-release.py` 只允许这一组明确的旧版兼容差异，其他任何与发布
 记录的偏差仍会失败。
 
-兼容字段不改变 NRO、NRO 哈希或商店 PR。等绝大部分用户升级到 Manager 2.4.x 后，
-从根清单删除这两个字段并重新双签即可，不需要发布新 NRO。
+兼容字段不改变 NRO、NRO 哈希或商店 PR。只要仍需服务旧 Manager，Gitee/API 共用 Manifest
+就必须保留这组覆盖。
 
 ## 3. 自检(第 8 步)
 
@@ -213,8 +192,8 @@ python3 tools/verify-release.py --nro acnh-manager.nro
 `acnh-agent.version`/`manifest.json` 的内容与锁一致;当前锁还必须验证 `release.json.sig`,
 并核对锁里的 release tag、清单哈希、签名哈希、version 哈希与 `keyId`;`data/` 里的内嵌 trio
 与发布记录逐字节相同;
-根清单除可选的 `manager` 对象外必须与发布记录相同,且该对象的大小/哈希/版本必须匹配
-`packaging/nro/` 里的 NRO;
+Gitee/API 共用清单除 `manager` 对象、API `baseUrl` 与规定的旧兼容字段外，必须与当前发布记录
+相同；`manager` 对象大小/哈希/版本必须匹配 `packaging/nro/` 里的 NRO；
 forwarder 的 NSP 与 `SOURCE.json`/源码哈希一致,且仓库没有编译后的 loader 二进制;给了 `--nro`
 时还要求 **NRO 里确实找得到内嵌清单、三个 payload 与 forwarder NSP 的原始字节**,并且 **NRO 的
 构建戳对得上当前 `source/` + `data/` + `assets/`**(戳里的 `src:<8 hex>` 与现场重算值一致)。
@@ -261,73 +240,97 @@ python3 tools/make-store-package.py       # 产出 build/scratch/store/
 1. 项目托管在 Gitee `acnh-game/acnh-manager`(公开),GitHub 为同步镜像:打 tag `v<版本>` 后
    同时推到 `origin` 与 `github`,可选地用
    `gitee release create --tag v<版本> -n "ACNH-Manager <版本>" -b "<说明>"` 建一个给人看的发行版页面;
-   **下载不走发行版资产**(Gitee CLI 传不了附件),`pkgbuild.json` 的 update 资产指向仓库里与
-   该 PR 版本相同的 `packaging/nro/acnh-manager-<版本>.nro` raw 地址;
+   **下载不走 Gitee 发行版资产**；`pkgbuild.json` 的 update 资产指向 API 上与 PR 版本相同的
+   `https://api.lextuo.com/acnh/releases/manager/acnh-manager-<版本>.nro`;
 2. 向 `fortheusers/switch-hbas-repo` 提 PR:新增 `packages/acnh-manager/{pkgbuild.json,icon.png,screen.png}`;
 3. PR 阶段 CI 会构建出一个预览仓库并评论在 PR 里,先按评论自查;
 4. 合并到 main 后 CI(spinarak)重建并部署到 `switch.cdn.fortheusers.org`,当天生效;
    客户端受 repo.json 缓存影响,可能需要等一会儿或重新打开商店。
 
 官方商店对"写入 `/atmosphere/contents/<tid>/` 的包"已有先例(`UltimateTrainingModpack`、`SwitchCast`),
-但审核有裁量权;被拒或排队期间,**Gitee raw 的直链兜底**必须可用(见第 6 节)。
+但审核有裁量权;被拒或排队期间,**API 的直链兜底**必须可用(见第 6 节)。
 
 当前发布状态:1.0.1 的初始收录 PR #852 与 2.2.1 的升级 PR
 [#975](https://github.com/fortheusers/switch-hbas-repo/pull/975) 已合并;升级 PR
 [#1080](https://github.com/fortheusers/switch-hbas-repo/pull/1080) 已复用并更新为 2.4.2,
 CI 通过,等待商店维护者合并。
 
-## 6. 托管与直链(Gitee)
+## 6. 托管与直链(API 正式源 + Gitee 镜像)
 
-项目全部托管在 Gitee,不依赖自建服务器;**五类对外地址都是同一个 raw 前缀**:
+2.4.6 起正式发布根是：
 
-```
-# 前缀
-https://gitee.com/acnh-game/acnh-manager/raw/main/
-
-# agent 三件套(发布记录就提交在仓库里)
-…/raw/main/packaging/agent/<agentVersion>/{subsdk9,main.npdm,acnh-agent.version}
-# 更新检查读的"当前版本"清单:导入工具每次都会刷新仓库根目录这份
-…/raw/main/agent-manifest.json
-# 旧 P-256 清单签名(已发布 Manager 用它完成升级)
-…/raw/main/agent-manifest.json.sig
-# 当前客户端强制验证的 Ed25519 清单签名
-…/raw/main/agent-manifest.json.ed25519.sig
-# 当前版本清单里的 Manager 自更新目标，以及该版本商店 PR 的 update 资产
-…/raw/main/packaging/nro/acnh-manager-<appVersion>.nro
+```text
+https://api.lextuo.com/acnh/releases/
 ```
 
-raw 请求会 302 到 `raw.giteeusercontent.com` 的带签名地址(2026-09-20 实测:匿名可取的完整
-跳转链,内容与仓库里逐字节一致;App 的 libcurl 开了跟随跳转,所以这一层对上层透明)。
+正式 API 路径：
 
-要点:
+```text
+agent-manifest.json
+agent-manifest.json.sig
+agent-manifest.json.ed25519.sig
+agent/<agentVersion>/{subsdk9,main.npdm,acnh-agent.version}
+manager/acnh-manager-<appVersion>.nro
+```
 
-- `packaging/agent/<agentVersion>/manifest.json` 是发布记录,**仓库根目录的 `agent-manifest.json`
-  是它的副本**,由 `tools/import-agent-release.py` 在导入时一起写 —— App 的联网检查读后者的
-  raw URL(见 `docs/architecture.md` 第 9 节),所以"最新版本"和"发布记录"永远同源;
-- **清单必须双签后再推**:`python3 tools/sign-manifest.py --key
-  ~/.switch/acnh-manager-signing-key.pem --ed25519-key ~/.switch/acnh-signing-key.pem`,
-  然后把 `agent-manifest.json`、`agent-manifest.json.sig` 与
-  `agent-manifest.json.ed25519.sig` 一起提交。旧 `.sig` 是已发布 Manager 的升级路径;
-  `.ed25519.sig` 是过渡版的首选签名,签名输入为 `"ACNH-MANAGER-MANIFEST-v1" NUL ||`
-  清单原始字节。工具会先核对两把私钥分别与 `data/agent_pubkey.bin`、
-  `data/agent_ed25519_pubkey.bin` 配套,签完再用 OpenSSL 复验两份签名。
-  私钥**不入库**;丢失或更换的后果见 `docs/architecture.md` 第 9.2 节。P-256 签名仍不是确定性的
-  (openssl 每次用新的随机 k),相同清单重签可能得到不同 `.sig`;Ed25519 签名则固定为 64 字节。
-- **发布锁记着两把签名公钥的指纹**(`signingPublicKeySha256` 与
-  `ed25519SigningPublicKeySha256`):自检会分别与 `data/agent_pubkey.bin`、
-  `data/agent_ed25519_pubkey.bin` 比对,所以任何换钥都会在发布 diff 里显式出现;
-- 清单里的 `baseUrl` 指向 `packaging/agent/<agentVersion>/` 的 raw 前缀,`files[].source` 相对它解析;
-- 玩家侧"一键更新"走的就是这两条:清单(带签名)+ `baseUrl` 下的三个文件,App 按清单里的
-  size/sha256 逐个校验后才落盘;
-- raw 端点只认**公开仓库 + 已推送的提交**:改完这两个文件必须提交并 push,线上地址才会更新
-  (这是"忘了推"最常见的坑,验收时先核对 raw 地址能取到东西);
-- Manager 自更新清单和商店 update 资产都取
-  `packaging/nro/acnh-manager-<appVersion>.nro`。固定的 `agent-manifest.json` 是“最新版本索引”，
-  它指向不可变的版本化 NRO；商店在构建时把 update 资产打进自己的包，因此每个商店 PR 必须引用
-  与条目版本相同的文件 (`docs/store-listing.md` 上架清单有步骤);
-- 人类看的发布页用 `gitee release create --tag v<appVersion> -n "ACNH-Manager <appVersion>"
-  -b "<说明 + 上面的 raw 下载地址>"` 建(tag 先同时推到 `origin` 与 `github`);**Gitee CLI
-  不能给发行版传附件**,所以下载永远走 raw 地址,发行版页面只是给人和搜索引擎看的入口。
+Gitee 仓库根目录只保留：
+
+```text
+agent-manifest.json
+agent-manifest.json.sig
+agent-manifest.json.ed25519.sig
+```
+
+每次发布都会把同一份 Manifest 和同样的两份签名同时发布到 Gitee 与 API。Gitee Manifest
+使用当前 Agent 和当前 Manager，但其中的 `baseUrl` 与 `manager.url` 都指向 API。因此旧 Manager
+仍通过 Gitee 发现新版本，实际 payload 从 API 下载；2.4.6 及之后不经过 Gitee。
+
+清单与签名要求：
+
+- 根目录 `agent-manifest.json` 与 `packaging/static/agent-manifest.json` 必须逐字节相同，
+  Agent 与 Manager 都是当前发布版本；
+- 两份清单都携带同一个 `manager` 对象，版本为当前 `APP_VERSION`，URL 指向 API 上不可变的
+  `acnh-manager-<appVersion>.nro`；
+- 根清单同时有 P-256 `.sig` 和 Ed25519 `.ed25519.sig`，并把这两个签名原样复制到
+  `packaging/static/`。签名输入与密钥规则见 `docs/architecture.md` 第 9.2 节；
+- 仓库里 `packaging/agent/<版本>/manifest.json` 是不可变发布记录。重新导入同一记录时不得改写
+  它的原始 `baseUrl`；API/Gitee 地址差异只存在于两份对外 Manifest。
+
+发布与上线顺序：
+
+1. 构建 NRO，运行 `build-release-manifests.py` 生成逐字节相同的 Gitee/API Manifest；
+2. 双签清单并把签名复制到 API 静态目录；
+3. 运行 `verify-release.py --nro acnh-manager.nro`；
+4. 先运行 `publish-static-release.py --apply` 上传 API 版本化文件和正式清单；
+5. 公网回读 API 全部通过后，再提交并推送 Gitee Manifest、签名与 Manager 版本化文件；
+6. 运行 `check-distribution.py`。
+
+顺序不能反转。旧 Manager 会立即读取 Gitee 桥，如果 API 上还没有对应的 2.4.6 NRO，
+迁移会失败。
+
+### 6.1 SH1 静态发布镜像
+
+SH1 已把下面的稳定前缀映射到 `/var/www/lextuo.com/acnh/releases/`:
+
+```text
+https://api.lextuo.com/acnh/releases/
+```
+
+把当前已验证发布物同步到镜像:
+
+```bash
+python3 tools/publish-static-release.py           # 本地自检并打印计划
+python3 tools/publish-static-release.py --apply   # 通过 SSH 写入 sh1 并做公网回读
+```
+
+工具上传当前 Manifest 引用的 Agent 文件、当前 `APP_VERSION` 对应的版本化 NRO、
+API 清单两份签名和 API 稳定 Manifest。顺序固定为
+版本化文件 → 签名 → Manifest;任何版本化目标
+已经存在但哈希不同都会拒绝覆盖。上传后逐字节回读全部文件,并验证 MIME、稳定入口的
+`max-age=60, must-revalidate`、版本化路径的年度 `immutable`、Range 与目录禁列。
+
+该步骤只更新 API 正式源，不修改 Gitee。Gitee 根 Manifest 与签名仍由 Git 提交和推送更新，
+内容保持与 API 逐字节一致。
 
 ## 7. 版本与记录
 
@@ -341,6 +344,15 @@ raw 请求会 302 到 `raw.giteeusercontent.com` 的带签名地址(2026-09-20 �
 - **发布端的连通性**:托管方的可达性会变(历史上换过一次,当时那家在作者网络上整条链路超时),
   所以每次换托管方或发版都要先核对 raw 地址能匿名取到东西,再谈 App 侧;App 侧对失败的处理是
   如实报错并静默退回内置版本,真机是否稳定以 `docs/device-acceptance.md` 的验收记录为准;
+- **下次 Agent 正式发布必须清理内嵌清单的 Gitee `baseUrl`**：2.4.6 内嵌的是 Agent 1.15.8，
+  其不可变发布记录生成早于 API 迁移，因此 `data/manifest.bin` 仍保留
+  `https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/agent/1.15.8/`。内嵌安装从
+  `.rodata` 读取 payload，不使用该 URL，所以 2.4.6 不受影响；但下一份正式 Agent 记录
+  （1.15.9 或后续版本）导入时必须使用
+  `https://api.lextuo.com/acnh/releases/agent/<版本>/`，并重新构建
+  `data/manifest.bin` 与 Manager NRO。验收时应确认 `data/manifest.bin` 的 `baseUrl`
+  不再包含 Gitee。不得为了清理这个字段回头改写已发布的 Agent 1.15.8 记录。下一版验证通过后，
+  必须在同一次发布收尾中删除本条记录，不保留已完成的历史说明；
 - **商店收录**:PR #1080 已原地更新到 2.4.5，CI 通过，等待商店维护者合并；2.4.2 的历史更新
   已包含在同一个 PR 中。1.0.1 的初始收录 PR #852 与 2.2.1 的升级 PR #975 已合并。这里记录的是
   发布动作状态，不是代码功能缺口。

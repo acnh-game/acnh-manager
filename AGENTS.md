@@ -50,26 +50,27 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
 - 本仓库托管在 **Gitee**:`https://gitee.com/acnh-game/acnh-manager`(公开),remote 为
   `git@gitee.com:acnh-game/acnh-manager.git`(SSH)。`packaging/listing.json` 的 `url` 必须与它一致
   (商店条目读这里);仓库必须公开:官方商店要求源码可查,而且 raw 端点本来就只认公开仓库。
-- **对外托管的四个地址都是 Gitee raw**:`https://gitee.com/acnh-game/acnh-manager/raw/main/<仓库内路径>`。
-  raw 请求会 302 到
-  `raw.giteeusercontent.com` 的带签名地址(App 的 libcurl 开了跟随跳转,匿名可取,已实测)。
+- **运行时正式发布源是 `https://api.lextuo.com/acnh/releases/`**。版本化 Agent、NRO、API
+  Manifest 和签名都由该前缀提供。Gitee raw 继续发布同一份 Manifest 和两份签名，供旧 Manager
+  作为发现入口；Manifest 内的 `baseUrl` 与 `manager.url` 必须指向 API，因此旧 Manager 也会到 API
+  下载 payload。
 - 本机与 Gitee 打交道用 **`gitee` CLI**(v0.3.0;`gitee auth status` 显示 gitee.com / leolovenet)。
   它要联网,**沙盒里必须 escalation**:
   - 查看:`gitee repo view`、`gitee release list`、`gitee issue list`;
   - 任意 API:`gitee api /repos/acnh-game/acnh-manager/releases`(带认证;`--search` 能查端点);
   - 发版页:`gitee release create --tag v<版本> -n "..." -b "..."`(**CLI 不能给发行版传附件**,
     所以 NRO 不走发行版资产,见下);
-- **NRO 使用不可变版本化地址**:每次发布只写 `packaging/nro/acnh-manager-<版本>.nro`。Manager
-  自更新清单和该版本的上游商店 PR 都指向这个文件。商店会在构建时把 NRO 下载并打进自己的包,
-  固定文件名不会让它持续跟随最新版,反而可能让旧 PR 在以后重建时装入另一个版本。
+- **NRO 使用不可变版本化地址**:每次发布只写 `packaging/nro/acnh-manager-<版本>.nro`，并上传到
+  `https://api.lextuo.com/acnh/releases/manager/acnh-manager-<版本>.nro`。Manager 自更新清单和
+  该版本的上游商店 PR 都指向这个不可变 URL。
 - 推送与打 tag 直接用 git,但不要依赖不带远端名的默认 `git push`:默认远端只会覆盖一边。
   分支与 tag 都显式按下一段的两远端命令推送。
 - **两个远端,推送必须两边都走**:`origin` 是 Gitee(默认),`github` =
   `https://github.com/acnh-game/acnh-manager.git`(同一份代码的第二处)。只推一边两边就会分叉,
   所以改完是 `git push origin main && git push github main`;tag 同理
   `git push origin v<版本> && git push github v<版本>`(推送前 `git remote -v` 确认两条都在)。
-  GitHub 侧走 HTTPS,凭据是钥匙串里的 `gh` token,沙盒里需 escalation。**但对外发布的地址仍然只有
-  Gitee**:`packaging/listing.json`、清单、NRO、商店 update 资产一律指 Gitee raw,不要改成 GitHub。
+  GitHub 侧走 HTTPS,凭据是钥匙串里的 `gh` token,沙盒里需 escalation。Gitee/GitHub 是源码双远端；
+  运行时清单、Agent payload、Manager NRO 与商店 update 资产一律指向 `api.lextuo.com`。
 - 工作区里别的项目仍在 GitHub(根 `AGENTS.md` 里 `gh` 那条规矩),两者不要混用;
   Gitee CLI 与 `gh` 是两套身份,别拿 `gh` 去碰本仓库的远端。
 
@@ -81,16 +82,15 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   后写入 `packaging/agent/<版本>/`(发布记录,原始文件名,当前发布还含签名证据)与 `data/`
   (bin2s 构建输入,必须带 `.bin` 后缀)。不得手工拷入未校验的二进制;
   发布后跑 `tools/verify-release.py --nro acnh-manager.nro` 核对四处一致。
-  只更新已安装 Manager 能看到的远端 Agent、暂不重建 Manager 时,走
-  `tools/publish-agent-channel.sh`;它保留现有 NRO、发布锁和 `data/`,只新增不可变 Agent
-  发布记录并刷新双签根清单。
+  2.4.6 起 `tools/publish-agent-channel.sh` 已停用；后续 Agent 更新必须经正式发布、
+  `build-release-manifests.py` 生成同一份 Gitee/API 清单并上传 `api.lextuo.com`。
   **Manager 只把 Agent 签名、被签名清单覆盖的文件哈希和目标 title/build 当安装门槛；
   Agent 版本、协议、ABI、dirty、build flags 只是元数据**。未来已签名 Agent 不应要求同步升级
   Manager；严格 release 构建策略由 acnh-agent 自己的发布审计执行。
 - 过程性材料(spike 日志、截图、构建输出)放已忽略的 `build/scratch/`,不进 `docs/`。
-- **指南页的兜底文件由工具生成,不要手抄**:`tools/sync-guide-fallback.py` 把当前发布版本的 NRO 与 agent
-  三件套按 SD 卡目录结构写进 `src/acnh-chat-code-guide/public/`(另一个仓库,单独提交、单独部署),
-  并刷新页面读的 `agent-files.json`;它先核对哈希再落盘,所以不会与发布记录分叉。
+- **指南站不再保存发布二进制或发布元数据**：页面直接读取 API 的签名 Manifest，
+  Manager/Agent 发布不再修改 `src/acnh-chat-code-guide`。只有页面自身代码变化时才单独构建、
+  提交和部署指南站。
 - 新增/改名/删除工具或文档时,同一次改动内更新 `docs/tools-guide.md` 与本文档导航。
 - **退出路径不许改回"返回加载器"**:`source/main.cpp` 必须保留 `__nx_applet_exit_mode = 1`。
   hbl 整个相册会话只用一个进程,退回加载器会把 applet 的显示层留在进程里累积,数次启动/退出后
@@ -129,16 +129,15 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   `docs/architecture.md` 第 4.2 节)——**新加的调用点同样必须**(2.0.0 的本机文件来源与"读挂载
   内容里的一个文件"两条都漏了这条,真机上 47 次打开里 5 次 `0xD401`,按同一循环重跑 60 次为 0);
   唯一例外是演示用的 `probe.cpp`,它故意把裸指针交给 `fs*`。
-- **发布清单必须双签**:`tools/sign-manifest.py --key ~/.switch/acnh-manager-signing-key.pem
-  --ed25519-key ~/.switch/acnh-signing-key.pem` 同时生成旧客户端读取的
-  `agent-manifest.json.sig`(P-256)和当前客户端必须使用的
-  `agent-manifest.json.ed25519.sig`(Ed25519)。当前客户端不会在 Ed25519 失败后降级到 P-256；
-  旧 `.sig` 只为已经安装的 P-256-only Manager 保留。私钥都在 `~/.switch/`、600、不入库、要备份；
-  公钥 `data/agent_pubkey.bin` 与 `data/agent_ed25519_pubkey.bin` 入库并编进 NRO。漏签、
-  换钥或两边公钥不配套的后果见 `docs/architecture.md` 第 9.2 节。
-- **Gitee push 不等于全渠道发布完成**：Manager 发布后还要把兜底文件同步到指南仓库、构建并
-  部署到 `sh1`，最后运行 `tools/check-distribution.py`。只有自有渠道检查通过后才能宣布发布完成；
-  官方商店 PR 落后只标为 PENDING，不能把 Gitee/指南站也误报为已完成。
+- **发布清单双签并镜像**:`build-release-manifests.py` 为 Gitee 根目录和
+  `packaging/static/agent-manifest.json` 生成逐字节相同的当前版本清单；对根 Manifest 运行一次
+  `tools/sign-manifest.py`，再把两份签名复制到 API 静态目录。当前客户端只接受 Ed25519，P-256
+  只服务已安装的旧 Manager。私钥都在 `~/.switch/`、600、不入库、要备份；
+  公钥 `data/agent_pubkey.bin` 与 `data/agent_ed25519_pubkey.bin` 入库并编进 NRO。
+- **API 上传完成后才能更新 Gitee 入口**：必须先通过 `publish-static-release.py --apply`
+  上传并公网回读 API 的 2.4.6 NRO、清单和签名，再提交/推送 Gitee 根 Manifest，最后运行
+  `tools/check-distribution.py`。Manager/Agent 发布不再修改指南站发布数据；指南页直接读取
+  API 的签名 Manifest。官方商店 PR 落后只标为 PENDING。
 - **只发布 Manager 必须走两阶段标准流程**：先运行 `tools/release.sh --prepare-forwarder`，
   提交 `data/forwarder_nsp.bin` 与 `data/forwarder_nsp_meta.bin`；再从干净树运行
   `tools/release.sh --manager-only`。后者从 `packaging/agent-lock.json` 复用已发布 agent，
@@ -254,11 +253,12 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   现场编译 loader,再交给 `tools/make-forwarder-nsp.py` 构造三个 NCA 并打包;它由 bin2s 编进 NRO。
   旁边的 `data/forwarder_nsp_meta.bin` 是构建自检读取的来源/内容 id/哈希记录,不供运行时使用。
 - `packaging/agent/<版本>/`:发布记录(subsdk9 / main.npdm / acnh-agent.version / manifest.json;
-  当前发布的记录另含 `release.json` 与 `release.json.sig`),前四个与 `data/` 同源并对外托管
-  (玩家侧靠 Gitee raw 直取;仓库根目录还有一份
-  `agent-manifest.json` 是它的副本,给 App 的更新检查读);`packaging/agent-lock.json` 是发布锁。
-  `packaging/nro/`:每次发布写不可变的 `acnh-manager-<版本>.nro`;Manager 更新对象与对应版本的
-  上游商店 PR 都使用它的 raw URL。
+  当前发布的记录另含 `release.json` 与 `release.json.sig`)。这些是不可变记录；重新导入时不得
+  改写原始 `baseUrl`。`packaging/agent-lock.json` 是当前内嵌发布锁。
+- `packaging/static/`:API 正式 Manifest 与两份签名；`publish-static-release.py` 上传到
+  `/acnh/releases/`。根目录 `agent-manifest.json` 与签名是供 Gitee 发布的同一份字节。
+- `packaging/nro/`:每次发布写不可变的 `acnh-manager-<版本>.nro`；Manager 更新对象与商店 update
+  资产使用 API 上的同名不可变 URL。
 - `tools/`:开发与真机迭代工具(见 `docs/tools-guide.md`)。
 - `tests/`:主机侧单元测试(`make -C tests`);`packaging/`:商店打包输入与 `pkgbuild.json`;
   `docs/device-acceptance.md`:真机验收记录。
@@ -272,10 +272,11 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
 | `docs/game_installer_design.md` | 通用游戏安装器(2.0.0)设计:支持 NSP/NSZ/XCI/XCZ(不做 MSP)、三种来源(SD 文件 / HTTP 下载 / HTTP 上传)、安装选项与校验策略、HTTP 服务端实现(picohttpparser + 自写薄层,含端口策略)、界面文案、真机测试矩阵(动这项功能前必读) |
 | `docs/home_menu_and_startup_check_design.md` | 启动自检页(程序位置自愈)与「安装桌面快捷方式」(2.0.0;安装/启动/删除已验收,进程冲突保护已实现并有真机记录) |
 | `docs/tools-guide.md` | 本仓库工具的用法与登记 |
-| `docs/release-process.md` | 发布流程:导入门控、商店打包、上架与 Gitee 托管地址(发布前必读) |
+| `docs/release-process.md` | 发布流程:导入门控、双 Manifest、API/Gitee 发布顺序、商店打包与上架(发布前必读) |
 | `docs/release-notes-2.4.3.md` | ACNH-Manager 2.4.3 发布说明：内嵌 Agent 1.15.2、远端更新来源修复、首页焦点、运行日志、HTTPS 诊断、兼容性与验证范围 |
 | `docs/release-notes-2.4.4.md` | ACNH-Manager 2.4.4 发布说明：日志运行时开关、Y 开启/X 关闭、底栏对齐、兼容性与升级检查 |
 | `docs/release-notes-2.4.5.md` | ACNH-Manager 2.4.5 发布说明：内置 Agent 1.15.4、相册安全退出/快捷方式重启、日志清空与验证范围 |
+| `docs/release-notes-2.4.6.md` | ACNH-Manager 2.4.6 发布说明：内置 Agent 1.15.8、API 正式发布源、Gitee 镜像、升级与验证范围 |
 | `docs/store-listing.md` | 商店条目元数据与素材要求(改对外文案前) |
 | `docs/device-acceptance.md` | 真机验收矩阵与基线环境(每次真机验收后更新) |
 | `../../docs/acnh_manager_plan.md` | 产品定稿方案(跨仓库决策) |

@@ -6,7 +6,7 @@ import pathlib
 import tempfile
 import unittest
 
-from release_paths import nro_name, nro_url
+from release_paths import MANIFEST_URL, agent_base_url, nro_name, nro_url
 
 
 REPO = pathlib.Path(__file__).parents[1]
@@ -21,6 +21,20 @@ def load_tool(name: str, filename: str):
 
 
 class ReleaseAssetTests(unittest.TestCase):
+    def test_public_paths_use_api_and_immutable_versions(self):
+        self.assertEqual(
+            MANIFEST_URL,
+            "https://api.lextuo.com/acnh/releases/agent-manifest.json",
+        )
+        self.assertEqual(
+            nro_url("2.4.6"),
+            "https://api.lextuo.com/acnh/releases/manager/acnh-manager-2.4.6.nro",
+        )
+        self.assertEqual(
+            agent_base_url("1.15.8"),
+            "https://api.lextuo.com/acnh/releases/agent/1.15.8/",
+        )
+
     def test_served_manifest_preserves_manager_and_legacy_view(self):
         tool = load_tool("manager_served_manifest", "served_manifest.py")
         canonical = {

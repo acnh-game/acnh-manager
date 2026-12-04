@@ -2,8 +2,9 @@
 """Add the ACNH-Manager self-update entry to the served release manifest.
 
 The embedded agent manifest intentionally omits this object: the NRO cannot contain a hash of
-itself.  The signed copy fetched from Gitee may carry it, and Update Center uses that one request
-for both Game Agent and Manager updates.
+itself.  The signed network manifests may carry it, and Update Center uses that one request for
+both Game Agent and Manager updates.  The normal release path generates the Gitee bridge and API
+manifest together in build-release-manifests.py; this helper remains for focused diagnostics.
 """
 
 from __future__ import annotations
