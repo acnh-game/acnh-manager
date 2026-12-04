@@ -240,11 +240,14 @@ python3 tools/make-store-package.py       # 产出 build/scratch/store/
 1. 项目托管在 Gitee `acnh-game/acnh-manager`(公开),GitHub 为同步镜像:打 tag `v<版本>` 后
    同时推到 `origin` 与 `github`,可选地用
    `gitee release create --tag v<版本> -n "ACNH-Manager <版本>" -b "<说明>"` 建一个给人看的发行版页面;
+   官方商店 `pkgbuild.json` 的 `info.url` 使用公开 GitHub 仓库主页；
    **下载不走 Gitee 发行版资产**；`pkgbuild.json` 的 update 资产指向 GitHub 仓库中与 PR
    版本相同的不可变 NRO：
    `https://github.com/acnh-game/acnh-manager/raw/refs/heads/main/packaging/nro/acnh-manager-<版本>.nro`。
    官方商店 PR 的标题、正文与评论不提及运行时私有发布域名；
-2. 向 `fortheusers/switch-hbas-repo` 提 PR:新增 `packages/acnh-manager/{pkgbuild.json,icon.png,screen.png}`;
+2. 每个新 Manager 版本都从最新 `upstream/main` 建立新 PR:
+   新增 `packages/acnh-manager/{pkgbuild.json,icon.png,screen.png}`。如果上一版 Manager PR
+   仍未合并，必须关闭旧 PR、删除旧分支并新建替代 PR；禁止继续修改旧 PR;
 3. PR 阶段 CI 会构建出一个预览仓库并评论在 PR 里,先按评论自查;
 4. 合并到 main 后 CI(spinarak)重建并部署到 `switch.cdn.fortheusers.org`,当天生效;
    客户端受 repo.json 缓存影响,可能需要等一会儿或重新打开商店。

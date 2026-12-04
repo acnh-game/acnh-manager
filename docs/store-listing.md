@@ -10,7 +10,7 @@
 | author | `acnh-game` | 与 Gitee 命名空间、NRO 内嵌作者(`Makefile` 的 `APP_AUTHOR`)保持一致 |
 | category | `tool` | 商店过滤器里的 Tools |
 | license | GPLv3 | 官方要求源码公开 |
-| url | `https://gitee.com/acnh-game/acnh-manager` | 源码与发布页(Gitee;官方只要求公开可访问) |
+| url | `https://github.com/acnh-game/acnh-manager` | 商店展示的源码主页使用 GitHub |
 | 安装路径 | `switch/ACNH-Manager/acnh-manager.nro` | 与 App 数据目录同名 |
 
 ## 素材
@@ -63,8 +63,10 @@
 
 - PR 标题、正文和评论不提及运行时私有发布域名；
 - `pkgbuild.json` 的 update 资产使用 GitHub 仓库中的不可变版本化 NRO；
-- `pkgbuild.json` 的 `info.url` 仍是源码主页，不当作下载地址；
+- `pkgbuild.json` 的 `info.url` 使用 GitHub 仓库主页，不当作下载地址；
 - 商店元数据不参与 Manager 运行时更新源的定义。
+- 每个新 Manager 版本都从最新 `upstream/main` 建立新分支和 PR。如果上一版 Manager PR
+  仍未合并，必须先关闭旧 PR、删除旧分支，并新建替代 PR；禁止继续修改、追加提交或重定向旧 PR。
 
 PR 里该带的文件(其余都是构建期产物,按上游 README 排除):
 
@@ -93,7 +95,7 @@ cp build/scratch/store/packages/acnh-manager/{pkgbuild.json,icon.png} \
 curl -fsSL -o build/scratch/spinarak-check/spinarak.py \
    https://raw.githubusercontent.com/fortheusers/spinarak/main/spinarak.py
 
-# 3. 在 packages/ 目录下运行它(它会从 Gitee raw 下载 NRO,需要联网)
+# 3. 在 packages/ 目录下运行它(它会从 GitHub raw 下载 NRO,需要联网)
 cd build/scratch/spinarak-check/packages && python3 ../spinarak.py
 ```
 

@@ -131,6 +131,10 @@ class ReleaseAssetTests(unittest.TestCase):
             self.assertEqual(update["url"], store_nro_url("2.4.0"))
             self.assertTrue(update["url"].endswith("/" + nro_name("2.4.0")))
             self.assertEqual(
+                pkgbuild["info"]["url"],
+                "https://github.com/acnh-game/acnh-manager",
+            )
+            self.assertEqual(
                 pkgbuild["info"]["binary"], "/switch/ACNH-Manager/acnh-manager.nro")
 
     def test_manager_manifest_defaults_to_versioned_nro_url(self):

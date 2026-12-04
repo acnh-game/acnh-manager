@@ -48,8 +48,9 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
 ## 仓库托管(Gitee)
 
 - 本仓库托管在 **Gitee**:`https://gitee.com/acnh-game/acnh-manager`(公开),remote 为
-  `git@gitee.com:acnh-game/acnh-manager.git`(SSH)。`packaging/listing.json` 的 `url` 必须与它一致
-  (商店条目读这里);仓库必须公开:官方商店要求源码可查,而且 raw 端点本来就只认公开仓库。
+  `git@gitee.com:acnh-game/acnh-manager.git`(SSH)。`packaging/listing.json` 的 `url` 必须指向
+  公开 GitHub 仓库 `https://github.com/acnh-game/acnh-manager`(商店条目读这里);仓库必须公开:
+  官方商店要求源码可查,而且 raw 端点只认公开仓库。
 - **运行时正式发布源是 `https://api.lextuo.com/acnh/releases/`**。版本化 Agent、NRO、API
   Manifest 和签名都由该前缀提供。Gitee raw 继续发布同一份 Manifest 和两份签名，供旧 Manager
   作为发现入口；Manifest 内的 `baseUrl` 与 `manager.url` 必须指向 API，因此旧 Manager 也会到 API
@@ -61,8 +62,8 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   - 发版页:`gitee release create --tag v<版本> -n "..." -b "..."`(**CLI 不能给发行版传附件**,
     所以 NRO 不走发行版资产,见下);
 - **NRO 使用不可变版本化地址**:每次发布只写 `packaging/nro/acnh-manager-<版本>.nro`，并上传到
-  `https://api.lextuo.com/acnh/releases/manager/acnh-manager-<版本>.nro`。Manager 自更新清单和
-  该版本的上游商店 PR 都指向这个不可变 URL。
+  `https://api.lextuo.com/acnh/releases/manager/acnh-manager-<版本>.nro`。Manager 自更新清单
+  指向 API；官方商店 PR 使用 GitHub 仓库中的同名不可变版本化 NRO。
 - 推送与打 tag 直接用 git,但不要依赖不带远端名的默认 `git push`:默认远端只会覆盖一边。
   分支与 tag 都显式按下一段的两远端命令推送。
 - **两个远端,推送必须两边都走**:`origin` 是 Gitee(默认),`github` =
@@ -73,6 +74,8 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   运行时清单、Agent payload 与 Manager 自更新 NRO 指向 `api.lextuo.com`；官方商店
   `pkgbuild.json` 的 update 资产必须指向 GitHub 仓库中的不可变版本化 NRO，且 PR 文案不得提及
   运行时私有发布域名。
+- **官方商店每个 Manager 版本使用新 PR**：如果上一版 Manager PR 尚未合并，必须关闭旧 PR、
+  删除旧分支，并从最新 `upstream/main` 新建替代 PR；禁止继续修改旧 PR。
 - 工作区里别的项目仍在 GitHub(根 `AGENTS.md` 里 `gh` 那条规矩),两者不要混用;
   Gitee CLI 与 `gh` 是两套身份,别拿 `gh` 去碰本仓库的远端。
 
