@@ -70,7 +70,9 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   所以改完是 `git push origin main && git push github main`;tag 同理
   `git push origin v<版本> && git push github v<版本>`(推送前 `git remote -v` 确认两条都在)。
   GitHub 侧走 HTTPS,凭据是钥匙串里的 `gh` token,沙盒里需 escalation。Gitee/GitHub 是源码双远端；
-  运行时清单、Agent payload、Manager NRO 与商店 update 资产一律指向 `api.lextuo.com`。
+  运行时清单、Agent payload 与 Manager 自更新 NRO 指向 `api.lextuo.com`；官方商店
+  `pkgbuild.json` 的 update 资产必须指向 GitHub 仓库中的不可变版本化 NRO，且 PR 文案不得提及
+  运行时私有发布域名。
 - 工作区里别的项目仍在 GitHub(根 `AGENTS.md` 里 `gh` 那条规矩),两者不要混用;
   Gitee CLI 与 `gh` 是两套身份,别拿 `gh` 去碰本仓库的远端。
 

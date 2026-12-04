@@ -49,7 +49,7 @@
 - [x] 截图已更新为 2.2.1 英文界面(`assets/screenshots/`,真机四张;2.2.2 至 2.4.5 沿用);
 - [ ] `packaging/nro/acnh-manager-<版本>.nro` 与本次构建逐字节一致;`pkgbuild.json` 的 update
       资产指向同一版本：
-      `https://api.lextuo.com/acnh/releases/manager/acnh-manager-<版本>.nro`。
+      `https://github.com/acnh-game/acnh-manager/raw/refs/heads/main/packaging/nro/acnh-manager-<版本>.nro`。
       该文件永久保留，不能被后续版本覆盖；
 - [ ] 本地测试仓库(`repo.json` + Sphaira 自定义商店源)能完成搜索→安装→更新→卸载;
 - [ ] PR 里带上 `icon.png`(必需)与 `screen.png`/截图(推荐)。
@@ -58,6 +58,13 @@
 发布后，需要把商店 PR #1080 原地更新到 `acnh-manager-2.4.6.nro`。1.0.1 的初始收录 PR #852
 与 2.2.1 的升级 PR #975 已合并；2.4.2 之后的 Manager 更新持续复用 PR #1080。下表的未勾选项
 表示本次 2.4.6 上架前仍需完成的发布动作，不代表功能未实现。
+
+官方商店 PR 的固定规则：
+
+- PR 标题、正文和评论不提及运行时私有发布域名；
+- `pkgbuild.json` 的 update 资产使用 GitHub 仓库中的不可变版本化 NRO；
+- `pkgbuild.json` 的 `info.url` 仍是源码主页，不当作下载地址；
+- 商店元数据不参与 Manager 运行时更新源的定义。
 
 PR 里该带的文件(其余都是构建期产物,按上游 README 排除):
 

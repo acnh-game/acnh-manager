@@ -6,7 +6,13 @@ import pathlib
 import tempfile
 import unittest
 
-from release_paths import MANIFEST_URL, agent_base_url, nro_name, nro_url
+from release_paths import (
+    MANIFEST_URL,
+    agent_base_url,
+    nro_name,
+    nro_url,
+    store_nro_url,
+)
 
 
 REPO = pathlib.Path(__file__).parents[1]
@@ -33,6 +39,11 @@ class ReleaseAssetTests(unittest.TestCase):
         self.assertEqual(
             agent_base_url("1.15.8"),
             "https://api.lextuo.com/acnh/releases/agent/1.15.8/",
+        )
+        self.assertEqual(
+            store_nro_url("2.4.6"),
+            "https://github.com/acnh-game/acnh-manager/raw/refs/heads/main/"
+            "packaging/nro/acnh-manager-2.4.6.nro",
         )
 
     def test_served_manifest_preserves_manager_and_legacy_view(self):
@@ -117,7 +128,7 @@ class ReleaseAssetTests(unittest.TestCase):
                 (output / "packages" / "acnh-manager" / "pkgbuild.json").read_text())
             update = next(asset for asset in pkgbuild["assets"]
                           if asset["type"] == "update")
-            self.assertEqual(update["url"], nro_url("2.4.0"))
+            self.assertEqual(update["url"], store_nro_url("2.4.0"))
             self.assertTrue(update["url"].endswith("/" + nro_name("2.4.0")))
             self.assertEqual(
                 pkgbuild["info"]["binary"], "/switch/ACNH-Manager/acnh-manager.nro")

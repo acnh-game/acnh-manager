@@ -22,7 +22,7 @@ import pathlib
 import time
 import zipfile
 
-from release_paths import nro_url
+from release_paths import store_nro_url
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_NRO = REPO_ROOT / "acnh-manager.nro"
@@ -153,7 +153,9 @@ def main(argv: list[str] | None = None) -> int:
     # The store downloads this asset when it builds its own package.  Keep the source pinned to
     # this pkgbuild version: a stable filename would let a later release change what an old PR
     # or a rebuilt store package contains under the same declared version.
-    release_url = nro_url(version)
+    # The official store must not depend on the runtime release host in its PR metadata.
+    # It pins the immutable versioned NRO from the public GitHub repository instead.
+    release_url = store_nro_url(version)
     pkgbuild = {
         "package": name,
         "info": {
