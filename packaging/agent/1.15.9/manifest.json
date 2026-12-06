@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "channel": "stable",
+  "generated": "",
+  "app": {
+    "minVersion": "0.1.0"
+  },
+  "agent": {
+    "version": "1.15.9",
+    "commit": "6cc45ae132f9"
+  },
+  "baseUrl": "https://api.lextuo.com/acnh/releases/agent/1.15.9/",
+  "changelog": "",
+  "games": [
+    {
+      "profile": "v3_0_3",
+      "titleId": "01006F8002326000",
+      "version": 2228224,
+      "displayVersion": "3.0.3",
+      "contentId": "E10617820DB06889E1638499478DA0DE",
+      "buildId": "FF1D1C05670DB6021C85B624A710B963",
+      "files": [
+        {
+          "name": "subsdk9",
+          "source": "subsdk9",
+          "target": "atmosphere/contents/01006F8002326000/exefs/subsdk9",
+          "size": 495027,
+          "sha256": "064bc84de717c775ca6df3d4b9975d386300fe098148e1da7e9da68681afef3e",
+          "restart": "game"
+        },
+        {
+          "name": "main.npdm",
+          "source": "main.npdm",
+          "target": "atmosphere/contents/01006F8002326000/exefs/main.npdm",
+          "size": 1652,
+          "sha256": "23eea4eda50c345ee97c971708dcb16efdf091c5bc852fa57c152669104d05ba",
+          "restart": "game"
+        },
+        {
+          "name": "acnh-agent.version",
+          "source": "acnh-agent.version",
+          "target": "atmosphere/contents/01006F8002326000/exefs/acnh-agent.version",
+          "size": 250,
+          "sha256": "beb127c6f8eccc0a60223e57920f3af78132bbb0a4b006153e284153a6440fe7",
+          "restart": "none"
+        }
+      ]
+    }
+  ]
+}
