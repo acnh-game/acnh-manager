@@ -158,10 +158,30 @@ agent-manifest.json.ed25519.sig    Ed25519 签名(当前客户端强制验证)
 
 ### 2.1 后续只发布 Agent 通道
 
-后续发布新 Agent 时，先完成 Agent 正式发布和导入门控，再由
-`build-release-manifests.py` 生成同一份当前版本清单，双签后同时更新 Gitee 与 API。
-旧流程 `publish-agent-channel.sh` 仍停用，因为它只改写根清单，既不上传 API，也不会同步
-`packaging/static/` 与发布顺序。
+后续发布新 Agent 时，先完成 Agent 正式发布和导入门控，再用
+`import-agent-release.py --remote-only` 生成当前远端清单，双签后同时更新 Gitee 与 API。
+已安装的当前 Manager 能直接安装经过验签的新 Agent，不需要为了每个 Agent 补丁同步发布新
+Manager NRO。标准顺序如下：
+
+1. 在 `acnh-agent` 完成正式 release 构建，留下
+   `dist/acnh-3.0.3-verified/` 与对应 `release-<版本>` tag；
+2. 用该 tag 中的 `make-minimal-npdm.py` 从原始 `main.npdm` 派生发布用 NPDM；
+3. 运行 `import-agent-release.py --remote-only`，写入
+   `packaging/agent/<新版本>/` 并更新根 `agent-manifest.json`，同时保留当前 `manager`
+   自更新对象；
+4. 运行 `sign-manifest.py` 双签根 Manifest；
+5. 把根 Manifest 和两份签名逐字节复制到 `packaging/static/`；
+6. 运行 `verify-release.py --nro packaging/nro/acnh-manager-<APP_VERSION>.nro`；它应同时证明
+   当前 Manager/NRO 仍绑定旧的 `agent-lock.json`，而远端 Manifest 绑定新的已签名 Agent；
+7. 运行 `publish-static-release.py --apply` 上传 API 并完成公网回读；
+8. 提交新发布记录、根 Manifest、API 镜像 Manifest 与签名，并双远端推送；
+9. 运行 `check-distribution.py`。
+
+这条路径**不修改** `APP_VERSION`、`packaging/agent-lock.json`、`data/`、现有
+`packaging/nro/acnh-manager-<APP_VERSION>.nro` 或指南页兜底 payload。新安装或离线回退仍使用
+Manager NRO 内嵌的旧 Agent；联网更新中心会看到新 Agent 并执行正常的下载、逐文件校验与安装。
+旧入口 `publish-agent-channel.sh` 保持停用，因为它既不上传 API，也不会同步
+`packaging/static/`，不能完成当前双源发布。
 
 ### 2.2 旧 Manager 的清单兼容层
 

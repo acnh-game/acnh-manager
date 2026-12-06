@@ -176,9 +176,14 @@ def check_manifest_signature(report: Report, manifest: pathlib.Path, label: str)
         report.check(result.returncode == 0, "the Ed25519 signature verifies", detail)
 
 
-def check_served_manifest(report: Report, path: pathlib.Path, expected_version: str,
+def check_served_manifest(report: Report, path: pathlib.Path,
                           allow_legacy_compat: bool, label: str) -> None:
-    """Verify one served manifest against its immutable Agent record."""
+    """Verify one served manifest against its immutable Agent record.
+
+    The release lock binds the Agent embedded in the current Manager NRO.  The served
+    manifest may advertise a newer signed Agent release so an already-installed Manager
+    can update it without rebuilding the NRO.
+    """
     print(f"\n[3b] {label}")
     if not report.check(path.is_file(), f"{show(path)} exists"):
         return
@@ -198,10 +203,6 @@ def check_served_manifest(report: Report, path: pathlib.Path, expected_version: 
     version = agent.get("version")
     if not report.check(isinstance(version, str) and version,
                         "served Agent version is a non-empty string"):
-        return
-    if not report.check(version == expected_version,
-                        f"{label} uses Agent {expected_version}",
-                        f"actual {version}"):
         return
     base_url = served_without_manager.get("baseUrl")
     expected_base = agent_base_url(version)
@@ -429,14 +430,12 @@ def main(argv: list[str] | None = None) -> int:
     check_served_manifest(
         report,
         REPO_ROOT / "agent-manifest.json",
-        lock["agentVersion"],
         True,
         "Gitee served manifest",
     )
     check_served_manifest(
         report,
         REPO_ROOT / "packaging" / "static" / "agent-manifest.json",
-        lock["agentVersion"],
         True,
         "API canonical manifest",
     )
