@@ -290,7 +290,7 @@ python3 tools/make-store-package.py       # 产出 build/scratch/store/
 [#975](https://github.com/fortheusers/switch-hbas-repo/pull/975) 已合并;2.4.7 由
 [#1166](https://github.com/fortheusers/switch-hbas-repo/pull/1166) 提交。旧 2.4.6 PR
 #1163 已关闭并删除旧分支,更早的 #1080/#1161/#1162 也保持关闭。2.4.7 PR 等待商店
-维护者审核与合并。
+维护者审核与合并，`deploy` CI 与布局检查已通过。
 
 ## 6. 托管与直链(API 正式源 + Gitee 镜像)
 
