@@ -14,7 +14,7 @@
     "en": "ACNH-Manager installs, updates, and manages the Game Agent, and can also install game packages from an SD card, a URL, or a phone or computer browser. The Game Agent runs inside Animal Crossing: New Horizons 3.0.3 and adds chat-code item delivery, My Design, and island tools. This app does not host game content."
   },
   "changelog": {
-    "zh": "2.4.6 - 内置 Game Agent 1.15.8，修复多人居民的聊天码自动入包并完善专业设计解锁检查",
-    "en": "2.4.6 - Bundles Game Agent 1.15.8 with fixes for automatic chat-code item delivery for additional residents and improved Pro Design unlock checks."
+    "zh": "2.4.7 - 内置 Game Agent 1.15.11，修复旧版配对数据的恢复并保留我的设计空槽修复",
+    "en": "2.4.7 - Bundles Game Agent 1.15.11 with pairing-data recovery for existing installs and the retained My Design empty-slot fix."
   }
 }
