@@ -1950,6 +1950,6 @@ ACNH-Manager 2.4.7 内嵌 ACNH Agent 1.15.11。先在候选提交 `0de59f5` 导�
 - Agent 的 host tests、139 个 Python 测试和 `make audit` 通过；
 - API 正式源的 Agent 三件套、Manager NRO、Manifest 与双签均完成公网逐字节回读；
 - Gitee 镜像、API 正式源与指南页 API 接入通过 `tools/check-distribution.py`；
-- Gitee `v2.4.7` release 已创建；
+- Gitee `v2.4.7` Release 与 GitHub `v2.4.7` Release 已创建，GitHub Release 附同名 NRO；
 - 商店 PR #1166 已提交，`deploy` CI 与 Manifest 布局检查通过，等待商店维护者审核；
 - 本次发布不包含 Manager 界面或安装流程改动，因此没有新增真机界面验收结论。
