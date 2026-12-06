@@ -183,6 +183,12 @@ Manager NRO 内嵌的旧 Agent；联网更新中心会看到新 Agent 并执行�
 旧入口 `publish-agent-channel.sh` 保持停用，因为它既不上传 API，也不会同步
 `packaging/static/`，不能完成当前双源发布。
 
+维护提醒：Manager 2.4.6 的校验重构曾错误地要求远端 Manifest 的 Agent 版本必须等于
+`agent-lock.json` 的版本，导致 `import-agent-release.py --remote-only` 成功后
+`verify-release.py` 仍失败。两者必须分开约束：锁与 `data/`/NRO 绑定 Manager 内嵌
+Agent，远端 Manifest 则绑定自己的不可变已签名 Agent 记录。Agent-only 发布必须保留
+这条差异。
+
 ### 2.2 旧 Manager 的清单兼容层
 
 Manager 2.3.2 仍强制要求根清单的 `agent` 对象同时包含 `dirty` 和 `buildFlags`，
