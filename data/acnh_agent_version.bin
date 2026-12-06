@@ -1,10 +1,10 @@
 {
-  "agentVersion": "1.15.8",
+  "agentVersion": "1.15.11",
   "protocolVersion": 3,
   "abiVersion": 3,
-  "commit": "aab5b09dc14b",
+  "commit": "8f49e87bc2a4",
   "dirty": false,
   "buildFlags": 262,
   "buildChannel": "release",
-  "sha256": "cd2fb0dffd918b9d5ddd84371e67bd748f15ed8c67155dea3585e22f6b462277"
+  "sha256": "dc19d46b0cec197081624994d05111dbbf27eb9c4347a3cebdcac05ea99a3601"
 }
