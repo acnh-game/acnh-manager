@@ -47,17 +47,17 @@
 - [ ] `packaging/listing.json` 的 details 保持冻结；changelog 只有当前 `APP_VERSION` 的一行中英文改动；
 - [x] `assets/icon.png` 与 `assets/screen.png`(横幅)都是最新设计稿;
 - [x] 截图已更新为 2.2.1 英文界面(`assets/screenshots/`,真机四张;2.2.2 至 2.4.5 沿用);
-- [ ] `packaging/nro/acnh-manager-<版本>.nro` 与本次构建逐字节一致;`pkgbuild.json` 的 update
+- [x] `packaging/nro/acnh-manager-<版本>.nro` 与本次构建逐字节一致;`pkgbuild.json` 的 update
       资产指向同一版本：
       `https://github.com/acnh-game/acnh-manager/raw/refs/heads/main/packaging/nro/acnh-manager-<版本>.nro`。
       该文件永久保留，不能被后续版本覆盖；
 - [ ] 本地测试仓库(`repo.json` + Sphaira 自定义商店源)能完成搜索→安装→更新→卸载;
-- [ ] PR 里带上 `icon.png`(必需)与 `screen.png`/截图(推荐)。
+- [x] PR 里带上 `icon.png`(必需)与 `screen.png`/截图(推荐)。
 
-当前发布动作:2.4.6 的代码、重新生成的 forwarder、双签材料、内嵌 Agent 1.15.8 和版本化 NRO
-发布后，商店更新由 PR #1163 提交 `acnh-manager-2.4.6.nro`。1.0.1 的初始收录 PR #852
-与 2.2.1 的升级 PR #975 已合并；旧升级 PR #1080/#1161/#1162 已关闭并由 #1163 替代。
-下表的未勾选项表示本次 2.4.6 上架前仍需完成的发布动作，不代表功能未实现。
+当前发布动作:2.4.7 的代码、重新生成的 forwarder、双签材料、内嵌 Agent 1.15.11 和版本化 NRO
+已经发布；商店更新由 PR #1166 提交 `acnh-manager-2.4.7.nro`。1.0.1 的初始收录 PR #852
+与 2.2.1 的升级 PR #975 已合并；旧 2.4.6 PR #1163 已关闭并删除旧分支。
+下表的未勾选项表示本次 2.4.7 上架前仍需完成的发布动作，不代表功能未实现。
 
 官方商店 PR 的固定规则：
 

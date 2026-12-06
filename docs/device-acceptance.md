@@ -1936,3 +1936,19 @@ ACNH-Manager 2.4.5 内嵌 ACNH Agent 1.15.4。完整发布链从候选提交 `07
 - Gitee `v2.4.5` release 已创建，Manager/Gitee 与 SH1 指南站兜底通过
   `tools/check-distribution.py`；
 - 商店 PR #1080 已原地更新到 `acnh-manager-2.4.5.nro`，`deploy` CI 通过，等待维护者合并。
+
+## 2.4.7 发布构建与分发验收(2026-12-06)
+
+ACNH-Manager 2.4.7 内嵌 ACNH Agent 1.15.11。先在候选提交 `0de59f5` 导入 Agent 并提交
+重新生成的 forwarder，再从干净树执行 `tools/release.sh --manager-only`。最终 NRO 构建戳为
+`2026-12-06T15:08:21Z+0de59f5+src:656b7307+release`，不含 `-dirty` 或 `+devaids`。
+
+- NRO 大小 `4,360,333 B`；
+- NRO SHA-256 `845ee3648efffa606015171989f9e4286d008a6998968e02f2cc09cb40ad4e0f`；
+- `tools/verify-release.py --nro` 138 项检查全部通过；
+- 发布锁与内嵌 payload 均为 Agent 1.15.11 / commit `8f49e87bc2a4` / tag `release-1.15.11`；
+- Agent 的 host tests、139 个 Python 测试和 `make audit` 通过；
+- API 正式源的 Agent 三件套、Manager NRO、Manifest 与双签均完成公网逐字节回读；
+- Gitee 镜像、API 正式源与指南页 API 接入通过 `tools/check-distribution.py`；
+- 商店 PR #1166 已提交，待 `deploy` CI 与商店维护者审核；
+- 本次发布不包含 Manager 界面或安装流程改动，因此没有新增真机界面验收结论。

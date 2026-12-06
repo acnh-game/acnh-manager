@@ -156,6 +156,11 @@ agent-manifest.json.ed25519.sig    Ed25519 签名(当前客户端强制验证)
 (commit `aab5b09dc14b`, tag `release-1.15.8`, release `buildFlags=262`)。Manager 自身改用
 `api.lextuo.com`；Gitee 与 API 继续共同发布当前 Agent/Manager Manifest。
 
+2.4.7 的发布锁与内嵌 payload 为 `acnh-agent 1.15.11`
+(commit `8f49e87bc2a4`, tag `release-1.15.11`, release `buildFlags=262`)。这一版同时修复
+Agent 1.15.10 读取 1.15.9 schema 3 配对数据时的兼容问题，并把内嵌清单的 Agent `baseUrl`
+统一到 API 版本化路径。
+
 ### 2.1 后续只发布 Agent 通道
 
 后续发布新 Agent 时，先完成 Agent 正式发布和导入门控，再用
@@ -282,9 +287,10 @@ python3 tools/make-store-package.py       # 产出 build/scratch/store/
 但审核有裁量权;被拒或排队期间,**API 的直链兜底**必须可用(见第 6 节)。
 
 当前发布状态:1.0.1 的初始收录 PR #852 与 2.2.1 的升级 PR
-[#975](https://github.com/fortheusers/switch-hbas-repo/pull/975) 已合并;2.4.6 由
-[#1163](https://github.com/fortheusers/switch-hbas-repo/pull/1163) 提交,旧
-#1080/#1161/#1162 已关闭并由它替代,等待商店维护者合并。
+[#975](https://github.com/fortheusers/switch-hbas-repo/pull/975) 已合并;2.4.7 由
+[#1166](https://github.com/fortheusers/switch-hbas-repo/pull/1166) 提交。旧 2.4.6 PR
+#1163 已关闭并删除旧分支,更早的 #1080/#1161/#1162 也保持关闭。2.4.7 PR 等待商店
+维护者审核与合并。
 
 ## 6. 托管与直链(API 正式源 + Gitee 镜像)
 
@@ -375,15 +381,6 @@ API 清单两份签名和 API 稳定 Manifest。顺序固定为
 - **发布端的连通性**:托管方的可达性会变(历史上换过一次,当时那家在作者网络上整条链路超时),
   所以每次换托管方或发版都要先核对 raw 地址能匿名取到东西,再谈 App 侧;App 侧对失败的处理是
   如实报错并静默退回内置版本,真机是否稳定以 `docs/device-acceptance.md` 的验收记录为准;
-- **下次 Agent 正式发布必须清理内嵌清单的 Gitee `baseUrl`**：2.4.6 内嵌的是 Agent 1.15.8，
-  其不可变发布记录生成早于 API 迁移，因此 `data/manifest.bin` 仍保留
-  `https://gitee.com/acnh-game/acnh-manager/raw/main/packaging/agent/1.15.8/`。内嵌安装从
-  `.rodata` 读取 payload，不使用该 URL，所以 2.4.6 不受影响；但下一份正式 Agent 记录
-  （1.15.9 或后续版本）导入时必须使用
-  `https://api.lextuo.com/acnh/releases/agent/<版本>/`，并重新构建
-  `data/manifest.bin` 与 Manager NRO。验收时应确认 `data/manifest.bin` 的 `baseUrl`
-  不再包含 Gitee。不得为了清理这个字段回头改写已发布的 Agent 1.15.8 记录。下一版验证通过后，
-  必须在同一次发布收尾中删除本条记录，不保留已完成的历史说明；
-- **商店收录**:PR #1080 已原地更新到 2.4.5，CI 通过，等待商店维护者合并；2.4.2 的历史更新
-  已包含在同一个 PR 中。1.0.1 的初始收录 PR #852 与 2.2.1 的升级 PR #975 已合并。这里记录的是
-  发布动作状态，不是代码功能缺口。
+- **商店收录**:2.4.7 的商店 PR #1166 已提交，旧 2.4.6 PR #1163 已关闭并删除分支。
+  1.0.1 的初始收录 PR #852 与 2.2.1 的升级 PR #975 已合并。这里记录的是发布动作状态，
+  不是代码功能缺口。

@@ -140,7 +140,7 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   只服务已安装的旧 Manager。私钥都在 `~/.switch/`、600、不入库、要备份；
   公钥 `data/agent_pubkey.bin` 与 `data/agent_ed25519_pubkey.bin` 入库并编进 NRO。
 - **API 上传完成后才能更新 Gitee 入口**：必须先通过 `publish-static-release.py --apply`
-  上传并公网回读 API 的 2.4.6 NRO、清单和签名，再提交/推送 Gitee 根 Manifest，最后运行
+  上传并公网回读 API 的 2.4.7 NRO、清单和签名，再提交/推送 Gitee 根 Manifest，最后运行
   `tools/check-distribution.py`。Manager/Agent 发布不再修改指南站发布数据；指南页直接读取
   API 的签名 Manifest。官方商店 PR 落后只标为 PENDING。
 - **只发布 Manager 必须走两阶段标准流程**：先运行 `tools/release.sh --prepare-forwarder`，
