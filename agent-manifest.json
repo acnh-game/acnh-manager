@@ -6,12 +6,12 @@
     "minVersion": "0.1.0"
   },
   "agent": {
-    "version": "1.15.11",
-    "commit": "8f49e87bc2a4",
+    "version": "1.15.12",
+    "commit": "8b000a96f9bc",
     "dirty": false,
     "buildFlags": 2
   },
-  "baseUrl": "https://api.lextuo.com/acnh/releases/agent/1.15.11/",
+  "baseUrl": "https://api.lextuo.com/acnh/releases/agent/1.15.12/",
   "changelog": "",
   "games": [
     {
@@ -26,8 +26,8 @@
           "name": "subsdk9",
           "source": "subsdk9",
           "target": "atmosphere/contents/01006F8002326000/exefs/subsdk9",
-          "size": 460590,
-          "sha256": "dc19d46b0cec197081624994d05111dbbf27eb9c4347a3cebdcac05ea99a3601",
+          "size": 460045,
+          "sha256": "694b07cce82519c17fe3f1d519746a5b9373250fc162c506e4894776bc6cf302",
           "restart": "game"
         },
         {
@@ -43,7 +43,7 @@
           "source": "acnh-agent.version",
           "target": "atmosphere/contents/01006F8002326000/exefs/acnh-agent.version",
           "size": 251,
-          "sha256": "45b9b3fe0abf550dcf084e37a40497900f78a07a03956cc019157c5255341adf",
+          "sha256": "9d0b5bf721d67f1dd58a3ceb289c702be7918f87a9747ededdc94030e3dfa7eb",
           "restart": "none"
         }
       ]
