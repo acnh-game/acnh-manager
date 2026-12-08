@@ -31,7 +31,6 @@ constexpr Entry kStrings[] = {
     {"当前动森游戏 %s，本应用支持 %s", "Animal Crossing %s - this build supports %s"},  /* GateResultVersion */
     {"无法读取当前动森游戏的文件标识", "Could not read the installed Animal Crossing game's file id"},  /* GateResultContentMissing */
     {"当前动森游戏文件与支持的版本不一致", "The installed Animal Crossing files do not match the supported version"},  /* GateResultContentMismatch */
-    {"正在运行的动森游戏文件与支持的版本不一致", "The running Animal Crossing build does not match the supported version"},  /* GateResultBuildMismatch */
     {"检测异常", "Detection problems"},  /* LabelProblems */
     {"界面语言", "Language"},  /* LanguageLabel */
     {"简体中文", "简体中文"},  /* LanguageChinese */
@@ -150,6 +149,7 @@ constexpr Entry kStrings[] = {
     {"删除桌面快捷方式", "Remove HOME Menu shortcut"},  /* BtnForwarderRemove */
     {"内置的桌面快捷方式不可用", "The built-in HOME Menu shortcut is unavailable"},  /* InstallForwarderUnavailable */
     {"点一下即完成，之后重启游戏", "One tap, then restart the game"},  /* SubInstall */
+    {"关闭仍在运行的旧版本游戏后即可安装", "Close the old running game build, then install"},  /* SubCloseGameFirst */
     {"当前 %s · 最新 %s", "current %s - latest %s"},  /* SubRepair */
     {"再试一次，失败原因在详情里", "Tries once more; the reason is in Details"},  /* SubRetry */
     {"已经装好了，不需要操作", "Nothing to do"},  /* SubUpToDate */
@@ -185,6 +185,7 @@ constexpr Entry kStrings[] = {
     {"返回", "Back"},  /* LabelBack */
     {"相册(小程序)模式", "Album (applet) mode"},  /* AppletModeLibrary */
     {"装好后重启游戏即可使用聊天码", "Restart the game afterwards to use chat codes"},  /* ConfirmInstallNote */
+    {"当前游戏仍在旧版本中运行。请先关闭游戏，再开始安装；安装后重新启动游戏。", "The game is still running an older build. Close it before installing, then restart it afterwards."},  /* ConfirmGameRunningNote */
     {"卸载后游戏恢复原样，随时可以再装", "The game goes back to normal; you can install again anytime"},  /* ConfirmUninstallNote */
     {"将安装动森 Game Agent %s", "Installs Game Agent %s"},  /* ConfirmWillInstall */
     {"开始安装", "Install now"},  /* ConfirmStart */
@@ -224,6 +225,7 @@ constexpr Entry kStrings[] = {
     {"连不上这个地址,检查地址与端口是否正确", "Cannot connect to this address; check the address and port"},  /* InstallNoNetwork */
     {"这个地址不完整或格式不对,请填写完整网址", "This address is incomplete or malformed; enter a full URL"},  /* InstallBadUrl */
     {"检测到要安装的内容所属的游戏目前正在运行，请退出游戏后再执行安装动作", "The game for the content being installed is currently running. Exit the game before installing."},  /* InstallGameRunning */
+    {"当前游戏仍在旧版本中运行。请关闭游戏后再安装动森 Game Agent。", "The game is still running an older build. Close it before installing Game Agent."},  /* InstallAgentOldBuildRunning */
     {"浏览器停止发送了:重新打开页面,再选一次这个文件即可继续", "The browser stopped sending - re-open the page and pick this file again"},  /* InstallUploadStopped */
     {"这个地址不支持断点续传,请换一个地址或用手机上传", "This address cannot be resumed; use another address or upload the file"},  /* InstallRangeUnsupported */
     {"地址打不开(HTTP %s),检查一下地址是否写对", "The address answered HTTP %s; check that it is correct"},  /* InstallHttpStatus */

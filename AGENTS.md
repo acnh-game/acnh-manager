@@ -111,6 +111,10 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
 - **安装前只检查目标游戏是否运行**：解析 CNMT 后按 `ApplicationIdOf` 归一到本体 title id，再查
   `pmdmntGetProcessId`。禁止改回 `pmdmntGetApplicationProcessId` 的“任意应用”判断：HOME 快捷方式
   会让 ACNH-Manager 自己成为 Application，而安装游戏 B 时游戏 A 在后台也不应冲突。
+- **Game Agent 的兼容性只看已安装 build，不看在跑进程**：门控以 `ns` 版本和 `ncm` 更新包内容 id
+  为准；安装升级包后游戏若仍停在旧版本，`dmnt:cht` 的 ModuleId 不同只能给出“先关闭游戏”的行动提示，
+  不得把已安装的受支持版本判成不支持，也不得阻止进入安装流程。真正写 Agent 文件前必须重新查询
+  目标游戏进程的 ModuleId；旧 build 仍在运行就不写盘，并提示用户关闭游戏后重试。
 - **画出来的按钮必须能点**:每个可见控件都要在同一次改动里进 `m_actions`(页眉标签页、页脚
   提示也算),且命中矩形与绘制几何来自同一个布局函数;只读页要清空动作表,否则会点中上一页
   遗留的按钮。真机踩过这两条(`docs/architecture.md` 第 7 节)。

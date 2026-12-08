@@ -47,7 +47,6 @@ const char *GateName(install::GateStatus status) {
         case install::GateStatus::VersionNotSupported: return "version not supported";
         case install::GateStatus::ContentIdMissing: return "content id unavailable";
         case install::GateStatus::ContentIdMismatch: return "content id mismatch";
-        case install::GateStatus::BuildIdMismatch: return "running build id mismatch";
     }
     return "?";
 }

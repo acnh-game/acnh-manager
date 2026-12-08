@@ -95,17 +95,32 @@ struct CheatProcessMetadata {
 };
 static_assert(sizeof(CheatProcessMetadata) == 0x70, "CheatProcessMetadata layout");
 
-void CollectDmnt(EnvironmentReport *report) {
+Result ReadDmntMetadata(CheatProcessMetadata *metadata, bool *service_opened) {
+    if (service_opened != nullptr) {
+        *service_opened = false;
+    }
     Service service{};
-    if (R_FAILED(smGetService(&service, "dmnt:cht"))) {
-        return;
+    const Result rc_service = smGetService(&service, "dmnt:cht");
+    if (R_FAILED(rc_service)) {
+        return rc_service;
+    }
+    if (service_opened != nullptr) {
+        *service_opened = true;
     }
     const Result rc_force = serviceDispatch(&service, 65003);
-    CheatProcessMetadata metadata{};
-    const Result rc_meta = serviceDispatchOut(&service, 65002, metadata);
+    const Result rc_meta = serviceDispatchOut(&service, 65002, *metadata);
     serviceClose(&service);
-    if (R_FAILED(rc_force) || R_FAILED(rc_meta)) {
-        Note(report, "dmnt:cht metadata", R_FAILED(rc_meta) ? rc_meta : rc_force);
+    return R_FAILED(rc_meta) ? rc_meta : rc_force;
+}
+
+void CollectDmnt(EnvironmentReport *report) {
+    CheatProcessMetadata metadata{};
+    bool service_opened = false;
+    const Result rc = ReadDmntMetadata(&metadata, &service_opened);
+    if (R_FAILED(rc)) {
+        if (service_opened) {
+            Note(report, "dmnt:cht metadata", rc);
+        }
         return;
     }
     if (metadata.program_id != kAcnhTitleId) {
@@ -115,19 +130,6 @@ void CollectDmnt(EnvironmentReport *report) {
     Hex(hex, metadata.main_nso_module_id, 16);
     report->build.module_id = hex;
     report->build.module_id_known = true;
-}
-
-/* "Game running" means the Animal Crossing process exists, not that some application does.
-   A HOME Menu shortcut launches ACNH-Manager itself in Application mode, so the ns-wide
-   any-application query reports true even when the game is closed. */
-bool IsAcnhProcessRunning() {
-    if (R_FAILED(pmdmntInitialize())) {
-        return false;
-    }
-    u64 pid = 0;
-    const Result rc = pmdmntGetProcessId(&pid, kAcnhTitleId);
-    pmdmntExit();
-    return R_SUCCEEDED(rc) && pid != 0;
 }
 
 /* `update_absent` means we already know from the ns content table that no update package is
@@ -370,6 +372,77 @@ bool CollectControlData(EnvironmentReport *report, bool title_present) {
 
 }  // namespace
 
+bool QueryApplicationRunning(u64 title_id, bool *out, std::string *error) {
+    if (out != nullptr) {
+        *out = false;
+    }
+    if (error != nullptr) {
+        error->clear();
+    }
+    if (out == nullptr) {
+        if (error != nullptr) {
+            *error = "the running-state output is missing";
+        }
+        return false;
+    }
+    const Result init = pmdmntInitialize();
+    if (R_FAILED(init)) {
+        if (error != nullptr) {
+            char text[64];
+            std::snprintf(text, sizeof(text), "pmdmntInitialize rc=0x%08X", init);
+            *error = text;
+        }
+        return false;
+    }
+    u64 pid = 0;
+    const Result rc = pmdmntGetProcessId(&pid, title_id);
+    pmdmntExit();
+    if (R_FAILED(rc)) {
+        return true; /* no process is the common answer when a title is closed */
+    }
+    *out = pid != 0;
+    return true;
+}
+
+bool QueryRunningMainModuleId(u64 title_id, bool *running, std::string *module_id,
+                              std::string *error) {
+    if (module_id != nullptr) {
+        module_id->clear();
+    }
+    if (running == nullptr) {
+        if (error != nullptr) {
+            *error = "the running-state output is missing";
+        }
+        return false;
+    }
+    if (!QueryApplicationRunning(title_id, running, error)) {
+        return false;
+    }
+    if (!*running) {
+        return true;
+    }
+    CheatProcessMetadata metadata{};
+    const Result rc = ReadDmntMetadata(&metadata, nullptr);
+    if (R_FAILED(rc)) {
+        if (error != nullptr) {
+            char text[64];
+            std::snprintf(text, sizeof(text), "dmnt:cht metadata rc=0x%08X", rc);
+            *error = text;
+        }
+        return false;
+    }
+    if (metadata.program_id != title_id) {
+        *running = false;
+        return true;
+    }
+    char hex[0x21];
+    Hex(hex, metadata.main_nso_module_id, 16);
+    if (module_id != nullptr) {
+        *module_id = hex;
+    }
+    return true;
+}
+
 std::vector<ExefsFile> ListDirectory(FsFileSystem &sd, const char *path) {
     std::vector<ExefsFile> files;
     FsDir dir{};
@@ -480,7 +553,13 @@ EnvironmentReport Collect(FsFileSystem &sd) {
                 report.notes.emplace_back("ns app list unavailable");
             }
         }
-        report.application_running = IsAcnhProcessRunning();
+        std::string running_error;
+        bool running = false;
+        if (QueryApplicationRunning(kAcnhTitleId, &running, &running_error)) {
+            report.application_running = running;
+        } else {
+            NoteText(&report, running_error.c_str());
+        }
         if (title_present || (have_control_data && rc != kNoSuchApplication)) {
             report.build.title_id = TitleIdHex(kAcnhTitleId);
         }
@@ -491,7 +570,8 @@ EnvironmentReport Collect(FsFileSystem &sd) {
     /* 2. ncm: the update title's Program content id (the gate's primary input) */
     CollectNcm(&report, PlanNcmMetaLookup(meta_list_ok, report.patch_found, report.patch_storage));
 
-    /* 3. dmnt:cht: main ModuleId while the game runs (the strengthened input) */
+    /* 3. dmnt:cht: the live ModuleId.  It describes the running process, not the installed
+       build, so it is used for the stale-process warning rather than the compatibility gate. */
     if (report.application_running) {
         CollectDmnt(&report);
     }

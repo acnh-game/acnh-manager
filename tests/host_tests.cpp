@@ -628,6 +628,8 @@ acnh_manager::install::DetectedBuild Detected() {
 void TestGate() {
     using acnh_manager::install::Evaluate;
     using acnh_manager::install::GateStatus;
+    using acnh_manager::install::Plan;
+    using acnh_manager::install::PlanAction;
     const auto parsed = acnh_manager::manifest::Parse(SampleManifest(), "0.1.0");
     CHECK(parsed.ok);
     const auto *manifest = &parsed.manifest;
@@ -673,16 +675,25 @@ void TestGate() {
     wrong_content.content_id = "29A8CE65E45B800CBC73214B7B818F68";
     CHECK(Evaluate(manifest, wrong_content).status == GateStatus::ContentIdMismatch);
 
-    auto wrong_module = Detected();
-    wrong_module.module_id = "283033DEEA3FC0B60104A4790098B9CC";
-    CHECK(Evaluate(manifest, wrong_module).status == GateStatus::BuildIdMismatch);
+    /* An old process can still be running after a supported update was installed.  The process
+       fingerprint is not part of the installed-build verdict: the same console must stay
+       installable and only ask the player to close the game before writing. */
+    auto old_process = Detected();
+    old_process.module_id = "283033DEEA3FC0B60104A4790098B9CC";
+    const auto old_process_gate = Evaluate(manifest, old_process);
+    CHECK(old_process_gate.status == GateStatus::Supported);
+    CHECK(old_process_gate.game != nullptr);
+    CHECK(old_process_gate.running_build_mismatch);
+    CHECK(Plan(old_process_gate, nullptr, manifest->agent).action == PlanAction::Install);
 
     CHECK(Evaluate(manifest, Detected()).status == GateStatus::Supported);
 
     auto game_closed = Detected(); /* game not running: ModuleId unknown, must not be refused */
     game_closed.module_id_known = false;
     game_closed.module_id.clear();
-    CHECK(Evaluate(manifest, game_closed).status == GateStatus::Supported);
+    const auto closed_gate = Evaluate(manifest, game_closed);
+    CHECK(closed_gate.status == GateStatus::Supported);
+    CHECK(!closed_gate.running_build_mismatch);
 }
 
 /* Which release manifests this app is willing to install from.
@@ -716,6 +727,15 @@ void TestUpdateAdoption() {
     /* Older on the card, release covers this build: this is the update path. */
     auto newer_ok = DecideAdoption(remote, build, "0.10.0");
     CHECK(newer_ok.newer && newer_ok.adopt && !newer_ok.unsupported);
+
+    /* An update package already changed the installed build while the old process is still
+       running.  The verified release must remain adoptable; closing the old process is an install
+       preflight concern, not a reason to reject the release. */
+    auto old_process = build;
+    old_process.module_id = "283033DEEA3FC0B60104A4790098B9CC";
+    const auto old_process_adoption = DecideAdoption(remote, old_process, "0.10.0");
+    CHECK(old_process_adoption.newer && old_process_adoption.adopt &&
+          !old_process_adoption.unsupported);
 
     /* After uninstall there is no record.  The comparison must fall back to the release carried
        by the Manager, not to an empty string; otherwise a verified newer remote release is lost

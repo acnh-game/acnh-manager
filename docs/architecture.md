@@ -67,11 +67,19 @@ fail-closed 也不用"最接近的匹配",理由见第 6.2 节里每种状态的
         → 更新标题的 content meta:version 必须 == 2228224、type == Patch(0x81);
           其内容表中 type=1(Program)的 content id 必须 == E10617820DB06889E1638499478DA0DE
           (NCA 内容哈希,内容级指纹:与构建一一对应,与主机无关)
-③ (可选,游戏进程存在时)dmnt:cht → main 模块 ModuleId(期望 FF1D1C05…),用于字节级复核
+③ (可选,游戏进程存在时)dmnt:cht → main 模块 ModuleId(期望 FF1D1C05…),用于识别旧进程
 ④ 最终防线:agent 自身的代码指纹 fail-closed
 ```
 
-- ①+② 是默认门控(游戏不需要运行,相册 applet 模式即可);③ 是在玩家已启动游戏时的加固手段。
+- ①+② 是安装门控(游戏不需要运行,相册 applet 模式即可)。它们回答的是“控制台上已安装的
+  build 是否受支持”。
+- ③ 不是兼容性门槛。玩家可以在旧版本仍运行时装完升级包;此时磁盘上是受支持的 3.0.3,内存里仍
+  是旧 build,`dmnt:cht` 的 ModuleId 自然不同。门控仍须判为 `Supported`，只记录
+  `running_build_mismatch` 并提示关闭游戏。把这里判成版本不支持，会让首页错误地说“当前安装的
+  动森游戏版本不受支持”，实际却是安装包已经正确、旧进程还没退出。
+- 真正写 Game Agent 文件前会重新查询目标游戏进程及 `main` ModuleId；旧 build 仍在运行就不写盘，
+  并提示关闭游戏后重试。运行中的已是同一个受支持 build 时，维持原有行为：可以写文件，但安装后
+  仍要重新启动游戏才会加载新的 `exefs` 覆盖文件。
 - `(titleId, version, content id)` 命中 manifest 的 `games[]` 条目 → 安装该条目列出的文件。
 - `subsdk9` 跨构建共享,`main.npdm` 按构建各一份;未命中条目或读取失败默认拒绝安装。
 - `fsp-ldr`/`OpenCodeFileSystem` 路线在实测中被拒(细节见第 5 节),不再作为依赖。
@@ -123,6 +131,11 @@ version=0 contentId=(unavailable)`、`gate: version-not-supported (title support
 2228224 != detected 0)` 三行同时成立。装了更新包的机器还要确认读到的串**与系统菜单 `-` 显示的
 `Ver.` 完全一致**(那时 `detected build: version=` 应是更新标题的数字版本,如 2228224);两者若
 不一致,以数字版本为准排查:界面显示的是控制台自报的串,数字版本才是门控输入。
+
+**"已安装版本"与"正在运行版本"也是两个问题。** 升级包装好后，`ns`/`ncm` 立即描述新的已安装
+build；正在运行的旧进程要到关闭并重新启动游戏后才消失。界面中的版本和兼容性判定必须使用前者；
+后者只决定“现在能否安全写文件/新 Agent 何时生效”。详情页的“动森是否运行”和 ModuleId 诊断可以
+继续保留，但不能让它们改写门控结果。
 
 同一情形还有一条附带规则:**"没装更新包"不是异常**。1.0.0 机器的 `ncm` 读更新标题会返回
 `0x00000E05`(ncm 的 ContentMetaNotFound,2026-10-10 实测),而那时 `ns` 的内容表里本来就没有
@@ -224,7 +237,8 @@ M0 的目标是在真机上把上节调用链钉死,并留下可复核日志。�
 2. 打印 HOS 版本、applet 类型与目标 title id;
 3. `nsListApplicationContentMetaStatus(01006F8002326000)` 列出每条 content meta 的类型/存储/版本;
 4. 只读列出 `atmosphere/contents/01006F8002326000/exefs/` 现有覆盖文件与大小;
-5. 若游戏进程存在,用 `dmnt:cht`(65003 + 65002)读 `main` 的 ModuleId 做交叉校验;
+5. 若游戏进程存在,用 `dmnt:cht`(65003 + 65002)读 `main` 的 ModuleId,判断内存中的进程是否仍是
+   旧 build;它是运行态提示,不是已安装 build 的门控输入;
 6. 服务可获取性表(`fsp-ldr`/`fsp-srv`/`lr`/`ncm`/`pl:u`/`dmnt:cht`/`spl:` 的 open 与 domain 转换);
 7. `fsp-ldr` 四步拆解(smGetService → ConvertToDomain → SetCurrentProcess → OpenCodeFileSystem);
 8. 备选取 FS 路径:`lr` 解析程序路径、`fsOpenFileSystemWithPatch/WithId`(type 0/1/8)、
@@ -248,7 +262,7 @@ spike 只读:不写游戏目录,不创建 `state.json`。
 | 现有 exefs 覆盖 | `subsdk9` 105 837 B、`main.npdm` 1 652 B、`acnh-agent.version` 219 B |
 | 冷启动未进游戏 | 重启整机、不进游戏直接运行 spike(applet 模式,`application running=0`):`ns` 版本、`ncm` 数据库与内容列表**全部可用**;`ncm[update]` 给出 version 2228224(type=0x81)与 type=1 内容 id `E10617820DB06889E1638499478DA0DE` ✔ |
 | `lr` 与 `ncm` 的关系 | `lr` 解析 base title id 返回 `@SdCardContent://registered/00000010/80cbc793d37b6f493ba53561106bb5c6.nca`,而 `ncm` 显示 `80CBC793…` 属于**基础标题**(version 0)的 Program 内容;因此门控改用 `ncm` 的更新内容 id |
-| 指纹绑定(游戏运行中,同一次运行) | `dmnt:cht` 的 ModuleId `FF1D1C05670DB6021C85B624A710B963` 与 `ncm[update]` 的 version 2228224 / type=1 内容 id `E10617820DB06889E1638499478DA0DE` 同时成立;`tools/summarize-spike-log.py` 判定 gate ①+② 与 hardening ③ 均 PASS |
+| 指纹绑定(游戏运行中,同一次运行) | `dmnt:cht` 的 ModuleId `FF1D1C05670DB6021C85B624A710B963` 与 `ncm[update]` 的 version 2228224 / type=1 内容 id `E10617820DB06889E1638499478DA0DE` 同时成立;`tools/summarize-spike-log.py` 判定安装门控 ①+② PASS，并单独报告运行进程 ③ 的 ModuleId 匹配情况 |
 
 ## 6. 核心逻辑模块
 
@@ -289,14 +303,17 @@ spike 只读:不写游戏目录,不创建 `state.json`。
 
 | 状态 | 触发条件 | 处理 |
 |---|---|---|
-| `Supported` | 命中 `games[]` 条目:title 与 version 相同、内容 id 相同;若游戏在运行且条目有 `buildId`,ModuleId 也必须相同 | 允许安装 |
+| `Supported` | 命中 `games[]` 条目:title 与 version 相同、内容 id 相同 | 允许安装;若运行中的 ModuleId 不同,另给“关闭游戏”提示 |
 | `NoManifest` | App 没有可用清单(只可能出现在未导入发布记录的自制开发构建) | 不写盘;首页文案见本表下面那段说明 |
 | `TitleMissing` | 控制台上既没有该 title 的 Application 条目,也读不到它的 NACP(游戏真的不在这台机器上) | 首页"没有找到" |
 | `TitleNotSupported` | 清单里没有该 title | 拒绝 |
 | `VersionNotSupported` | title 有但版本不同(含"只装了基础版、version 0"的情形) | 拒绝;首页给出实际版本与本应用支持的版本 |
 | `ContentIdMissing` | `ncm` 读不到内容 id(权限或异常) | 拒绝(fail-closed,不做"降级为仅版本匹配") |
 | `ContentIdMismatch` | 版本相同但内容指纹不同(重打包/未支持的新构建) | 拒绝 |
-| `BuildIdMismatch` | 游戏正在运行,且 `dmnt:cht` 的 ModuleId 与条目不符 | 拒绝 |
+
+`dmnt:cht` 的 ModuleId 与 `buildId` 不同不再产生拒绝状态。它只设置
+`GateResult::running_build_mismatch`；首页安装按钮仍可用，副标题与确认页提示先关闭游戏，实际写入
+前再查询一次进程。
 
 **已知且接受的措辞缺口(`NoManifest`)**:首页的状态分类只看"支持 / 不支持"这一个布尔量,没有
 "应用自己没有可安装内容"这一态,所以游戏在的时候 `NoManifest` 会借用"不支持当前安装的动森游戏版本"
@@ -335,10 +352,10 @@ NRO 编进去,发布链的自检(`tools/verify-release.py`)会挡住清单缺失
 
 ### 6.5 测试与阶段说明
 
-- 主机测试:`make -C tests`(覆盖 JSON 解析/拒绝、清单校验、路径安全、版本比较、门控八种状态、
+- 主机测试:`make -C tests`(覆盖 JSON 解析/拒绝、清单校验、路径安全、版本比较、门控状态、
   安装四种动作、state 与 settings 往返、首页八态分类、触摸判定、页眉命中矩形、覆盖键语义多种情形)。
-  门控那八种状态里有一条 2026-10-10 新增的用例:只装了 1.0.0 基础版时必须判成"版本不支持",
-  而不是"找不到游戏"。
+  门控用例包含只装 1.0.0 基础版时必须判成"版本不支持"而不是"找不到游戏"，以及升级包已安装到
+  3.0.3、旧进程仍在运行时必须判成 `Supported` 并把 ModuleId 差异降为关闭游戏提示。
 - 清单与内嵌 payload 由导入工具从 acnh-agent 的发布产物生成(门控与落盘清单见
   `docs/release-process.md` 第 2 节)。**没导入时**状态页显示"未内置(等待发布导入)",App 仍能
   启动并显示环境,只是无法安装。

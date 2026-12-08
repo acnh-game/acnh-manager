@@ -12,7 +12,7 @@ libsodium 1.0.20。
 |---|---|---|
 | `tools/build.sh` | 在固定镜像 `devkitpro/devkita64:20260219@sha256:1fc388c3…` 里执行 `make`,产出 `acnh-manager.nro` | 每次改完源码构建时 |
 | `tools/deploy-nro.py` | 经 sys-agent 的内置 FTP(默认 `switch:6001`)把 NRO 推到 `/switch/ACNH-Manager/`;`--fetch-log` 取回 `spike.log`、`spike-history.log`、`log.txt` | 真机迭代:构建 → 部署 → 启动 → 回读日志 |
-| `tools/summarize-spike-log.py` | 解析环境探测日志:打印 `ns` 内容表、`ncm` 的更新标题 version 与 Program 内容 id、`dmnt:cht` 的 ModuleId,按当前判据(①ns 版本 ②ncm 内容 id ③ModuleId 复核)给出 PASS/FAIL;`fsp-ldr` 相关行仅作历史信息 | 每次真机探测后复核结论 |
+| `tools/summarize-spike-log.py` | 解析环境探测日志:打印 `ns` 内容表、`ncm` 的更新标题 version 与 Program 内容 id、`dmnt:cht` 的 ModuleId,按当前判据给出 PASS/FAIL。兼容性只由①ns 版本与②ncm 内容 id 决定;③ModuleId 是运行进程交叉校验,不能单独否决已安装的受支持 build;`fsp-ldr` 相关行仅作历史信息 | 每次真机探测后复核结论 |
 | `tools/make-icons.py` | 从两张主图生成三种素材:`assets/icon-org.png` → `assets/icon.jpg`(256×256 JPEG,NACP/hbmenu 图标)+ `assets/icon.png`(256×256 PNG,商店图标);`assets/screen-org.png`(可选,不入库)→ `assets/screen.png`(**848×208** 商店横幅,按 848:208 居中裁带,绝不拉伸填满;主图不在就跳过)。`--source`/`--banner-source` 可指向别处的主图,`--skip-banner` 跳过横幅;需带 Pillow 的运行时 | 换图标/横幅或商店素材时 |
 | `tools/build-forwarder.py` | 校验 `packaging/forwarder/hbl-3.0.0/SOURCE.json`,在固定 devkitPro 容器中从 `source/main.c` + `source/trampoline.s` 现场编译 `main`/`main.npdm`,再调用 `make-forwarder-nsp.py` 生成内嵌 forwarder。仓库不保存编译后的第三方 loader 二进制 | 升级 hbl 源码、NRO 图标/版本,或重新发布 forwarder 时 |
 | `tools/build-release-manifests.py` | 从当前 Agent 发布锁和 Manager NRO 生成同一份当前版本清单；根目录供 Gitee、`packaging/static/agent-manifest.json` 供 API，两者逐字节相同，`baseUrl` 与 Manager URL 都指向 API | 每次发布 NRO 后、双签以前 |

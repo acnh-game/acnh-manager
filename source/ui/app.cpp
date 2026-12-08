@@ -443,7 +443,6 @@ const char *GateStatusName(install::GateStatus status) {
         case install::GateStatus::VersionNotSupported: return "version-not-supported";
         case install::GateStatus::ContentIdMissing: return "content-id-missing";
         case install::GateStatus::ContentIdMismatch: return "content-id-mismatch";
-        case install::GateStatus::BuildIdMismatch: return "build-id-mismatch";
     }
     return "?";
 }
@@ -867,8 +866,6 @@ std::string App::GateResultText() const {
             return Tr(i18n::StringId::GateResultContentMissing);
         case install::GateStatus::ContentIdMismatch:
             return Tr(i18n::StringId::GateResultContentMismatch);
-        case install::GateStatus::BuildIdMismatch:
-            return Tr(i18n::StringId::GateResultBuildMismatch);
     }
     return Tr(i18n::StringId::ValueNotAvailable);
 }
@@ -1427,6 +1424,18 @@ void App::RunInstall() {
         m_page = Page::Result;
         return;
     }
+    std::string running_error;
+    if (!AgentInstallPreflight(&running_error)) {
+        m_result_ok = false;
+        m_last_failed = true;
+        m_result_files = 0;
+        m_result_error = running_error;
+        m_result_uninstall = false;
+        m_result_forwarder = false;
+        Trace("install: preflight failed: %s", running_error.c_str());
+        m_page = Page::Result;
+        return;
+    }
     /* The install runs on this thread, so the interface cannot animate while it works -- but it
        can (and must) say what it is doing: one frame before the first byte moves, and one after
        every file.  Without this the player stares at the confirmation page for as long as the
@@ -1462,6 +1471,48 @@ void App::RunInstall() {
         Collect();
     }
     m_page = Page::Result;
+}
+
+bool App::AgentInstallPreflight(std::string *error) {
+    bool running = false;
+    std::string running_module;
+    std::string query_error;
+    if (!env::QueryRunningMainModuleId(env::kAcnhTitleId, &running, &running_module,
+                                      &query_error)) {
+        /* An unavailable dmnt:cht query is not proof that an old build is running.  Preserve the
+           previous install availability, but honour a mismatch already observed by Collect(). */
+        Trace("install: running build query unavailable: %s", query_error.c_str());
+        if (running && m_gate.running_build_mismatch) {
+            if (error != nullptr) {
+                *error = Tr(i18n::StringId::InstallAgentOldBuildRunning);
+            }
+            return false;
+        }
+        if (error != nullptr) {
+            error->clear();
+        }
+        return true;
+    }
+    const std::string expected = m_gate.game != nullptr ? m_gate.game->build_id : std::string();
+    const auto upper = [](std::string text) {
+        for (char &c : text) {
+            if (c >= 'a' && c <= 'z') {
+                c = static_cast<char>(c - 'a' + 'A');
+            }
+        }
+        return text;
+    };
+    if (running && !running_module.empty() && !expected.empty() &&
+        upper(running_module) != upper(expected)) {
+        if (error != nullptr) {
+            *error = Tr(i18n::StringId::InstallAgentOldBuildRunning);
+        }
+        return false;
+    }
+    if (error != nullptr) {
+        error->clear();
+    }
+    return true;
 }
 
 bool App::InstallAgentNow(int *files_written, std::string *error,
@@ -1538,6 +1589,17 @@ void App::RunAgentFollowUp() {
         m_last_failed = true;
         m_result_error = m_agent_follow_reason;
         Trace("install: agent follow-up: blocked: %s", m_agent_follow_reason.c_str());
+        Collect();
+        return;
+    }
+    std::string running_error;
+    if (!AgentInstallPreflight(&running_error)) {
+        m_agent_follow_up = AgentFollowUp::Failed;
+        m_agent_follow_reason = running_error;
+        m_result_ok = false;
+        m_last_failed = true;
+        m_result_error = running_error;
+        Trace("install: agent follow-up preflight failed: %s", running_error.c_str());
         Collect();
         return;
     }
@@ -3289,7 +3351,13 @@ void App::RenderHome(Surface surface) {
         m_home_kind == HomeKind::UpdateAvailable
             ? i18n::Format(i18n::StringId::BtnUpdate, NewerAgentVersion().c_str())
             : std::string(Tr(label_id));
-    const std::string primary_sub = Tr(sub_id);
+    const bool install_action_pending =
+        m_plan.action == install::PlanAction::Install ||
+        m_plan.action == install::PlanAction::Repair;
+    const std::string primary_sub =
+        install_action_pending && m_gate.running_build_mismatch
+            ? std::string(Tr(i18n::StringId::SubCloseGameFirst))
+            : std::string(Tr(sub_id));
     block(primary, primary_label.c_str(), primary_sub);
     block(check, Tr(i18n::StringId::BtnCheckUpdate), UpdateSubtitle(), m_update_running);
     if (uninstall != nullptr) {
@@ -4060,6 +4128,10 @@ void App::RenderConfirm(Surface surface, bool uninstall) {
     rows.push_back({nullptr, Tr(uninstall ? i18n::StringId::ConfirmUninstallNote
                                           : i18n::StringId::ConfirmInstallNote),
                     kSubtle, 2});
+    if (!uninstall && m_gate.running_build_mismatch) {
+        rows.push_back(
+            {nullptr, Tr(i18n::StringId::ConfirmGameRunningNote), kWarn, 2});
+    }
     const int body_bottom = page_bottom - kHomeSecondaryHeight - kCardGap;
     /* No card title here: the big action line already says "install the agent" / "remove the
        agent", so a title line above it was pure repetition. */

@@ -427,6 +427,9 @@ private:
        screen's button and the step that follows a game install call it and report their own way. */
     bool InstallAgentNow(int *files_written, std::string *error,
                          const std::function<void(const install::Progress &)> &on_progress);
+    /* A game that is still running an older build must be closed before installing.  Re-query
+       the process at the moment of writing instead of trusting the older snapshot. */
+    bool AgentInstallPreflight(std::string *error);
     /* What the step after a game install did.  `AlreadyCurrent` is the "nothing to write" case;
        `Failed` carries the reason in m_agent_follow_reason (log + details), while the screen shows
        the one sentence the player can act on. */

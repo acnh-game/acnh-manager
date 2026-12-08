@@ -10,9 +10,9 @@ Usage:
 Verdict:
     - primary: ncm:update latest-key version == 2228224 and its type=1 (Program) content id ==
       E10617820DB06889E1638499478DA0DE; override with --expect-version / --expect-program-content-id;
-    - byte-level cross-check: dmnt:cht ModuleId (while the game runs), expected
-      FF1D1C05670DB6021C85B624A710B963; override with --expect-id;
-    - fsp-ldr lines are informational only: Atmosphere refused that path on real hardware.
+    - runtime cross-check: dmnt:cht ModuleId (while the game runs), expected
+      FF1D1C05670DB6021C85B624A710B963; override with --expect-id.  This identifies the live
+      process and does not override the installed-build verdict;
     - fsp-ldr lines are informational only: Atmosphere refused that path on real hardware.
 """
 
@@ -166,8 +166,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\n## verdict: {verdict}")
     print(f"   gate ①+② (ncm version + update Program content id): "
           f"{'PASS' if verdict == 'PASS' else 'FAIL'}")
-    print(f"   hardening ③ (dmnt:cht ModuleId): "
-          f"{'PASS' if dmnt_ok else 'not available in this run'}")
+    print(f"   running process ③ (dmnt:cht ModuleId): "
+          f"{'MATCH' if dmnt_ok else 'not available or different in this run'} "
+          f"(does not override the installed-build verdict)")
     print(f"   (fsp-ldr is expected to be denied on Atmosphere; it is not part of the verdict)")
     return 0 if verdict == "PASS" else 3
 

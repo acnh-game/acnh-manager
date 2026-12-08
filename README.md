@@ -55,7 +55,8 @@ Switch 上的自制应用(NRO):**通用游戏安装器 + 动森 Game Agent 管�
 
 1. 识别控制台上实际装的是哪个构建:读应用版本(`ns`)与更新包的 Program 内容 id(`ncm`),再用
    `(title id, 版本号, 内容 id)` 在发布清单 `games[]` 中选中对应条目;游戏恰好在运行时还会用
-   `dmnt:cht` 读 `main` 的 ModuleId 做字节级复核。
+   `dmnt:cht` 读 `main` 的 ModuleId。这个进程指纹只用于识别“升级包已装好，但游戏还停在旧版本”，
+   不会改变已安装 build 的兼容性结论;此时 Manager 会提示先关闭游戏，真正写文件前也会再次检查。
 2. 校验并写入 `atmosphere/contents/01006F8002326000/exefs/{subsdk9, main.npdm, acnh-agent.version}`,
    记录安装状态;支持一键卸载回滚。
 3. **自动跟随安装**:装完本体或更新、且最终版本受支持(3.0.3)时,自动把动森 Game Agent 一并装上;

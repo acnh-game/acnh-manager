@@ -691,8 +691,9 @@ hbmenu 显示的 NACP 版本与它同源(机制与 1.0.1 那次验收相同),日
 详情页因此多出一行"检测异常";这一次同一场景的日志里没有任何 `problems:` 行。
 
 本次**未覆盖**:装了更新包的机器上 NACP 的串与系统菜单 `-` 显示的 `Ver.` 是否一致(见
-`docs/architecture.md` §3.1);同版本但内容 id / 构建 id 不同的拒绝场景(ContentIdMismatch /
-BuildIdMismatch)仍只有主机用例,真机上要临时改卡上文件才能复现。
+`docs/architecture.md` §3.1);同版本但内容 id 不同的拒绝场景(`ContentIdMismatch`)仍只有主机
+用例,真机上要临时改卡上文件才能复现。运行中旧进程的 ModuleId 差异已改为非拒绝提示,不属于兼容性
+验收项。
 
 ## 游戏名的语言:App 语言优先,主机语言的写法另起一行(2026-10-14)
 

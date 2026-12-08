@@ -78,6 +78,17 @@ struct EnvironmentReport {
 /* Collect the environment report.  Read-only: writes no file, changes no config. */
 EnvironmentReport Collect(FsFileSystem &sd);
 
+/* Whether an application process exists for `title_id`.  This is a live query, separate from
+   the installed-build verdict: a game may still be running an older build after its update
+   package has been installed. */
+bool QueryApplicationRunning(u64 title_id, bool *out, std::string *error);
+
+/* The main ModuleId of the running application, when one exists.  Empty module_id means the
+   application is closed.  Querying this live distinguishes a stale old process from the build
+   that is installed on storage. */
+bool QueryRunningMainModuleId(u64 title_id, bool *running, std::string *module_id,
+                              std::string *error);
+
 /* List a directory's files (name + size); a missing directory yields an empty list. */
 std::vector<ExefsFile> ListDirectory(FsFileSystem &sd, const char *path);
 

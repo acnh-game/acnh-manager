@@ -2,12 +2,16 @@
 
 /* Gate and install decision: pure logic, no libnx dependency, host-testable.
 
-   Verdict chain (measured on real hardware; see docs/architecture.md sections 3 and 5):
+   The install verdict is about the build on storage:
      1. ns   title version (DetectedBuild::version)
      2. ncm  update title's Program content id (DetectedBuild::content_id)
-     3. dmnt:cht main ModuleId (DetectedBuild::module_id, only while the game runs)
    -> compared item by item against the manifest's games[]; any mismatch fails closed: there
-   is no "closest match". */
+   is no "closest match".
+
+   dmnt:cht may additionally identify the process that is still running.  That process can be
+   an older build while a supported update has already been installed.  It is therefore kept
+   as an actionable "close the game before installing" observation, never as a compatibility
+   verdict. */
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -35,7 +39,6 @@ enum class GateStatus {
     VersionNotSupported,
     ContentIdMissing,
     ContentIdMismatch,
-    BuildIdMismatch,
 };
 
 struct GateResult {
@@ -45,6 +48,11 @@ struct GateResult {
        `game` stays null unless the entry passed every check. */
     const manifest::GameEntry *title_entry{nullptr};
     const manifest::GameEntry *game{nullptr};
+    /* The installed build passed the gate, but the process still running is a different main
+       ModuleId.  This usually means an update was installed without restarting the game.  It
+       does not make the installed build unsupported; the install UI asks the player to close
+       the game before writing. */
+    bool running_build_mismatch{false};
     std::string reason; /* diagnostic text; the UI turns it into player-facing wording */
 };
 

@@ -83,19 +83,18 @@ GateResult Evaluate(const manifest::Manifest *manifest, const DetectedBuild &det
         result.game = nullptr;
         return result;
     }
-    if (detected.module_id_known && !same_title->build_id.empty() &&
-        same_title->build_id != Upper(detected.module_id)) {
-        result.status = GateStatus::BuildIdMismatch;
-        result.reason = Describe("running main ModuleId %s != expected %s",
-                                 Upper(detected.module_id).c_str(), same_title->build_id.c_str());
-        result.game = nullptr;
-        return result;
-    }
     result.status = GateStatus::Supported;
     result.reason = Describe("supported build %s (%s)", same_title->profile.empty()
                                                              ? title.c_str()
                                                              : same_title->profile.c_str(),
                              same_title->display_version.c_str());
+    if (detected.module_id_known && !same_title->build_id.empty() &&
+        same_title->build_id != Upper(detected.module_id)) {
+        result.running_build_mismatch = true;
+        result.reason += Describe("; running main ModuleId %s != installed build %s: close the "
+                                  "game before installing",
+                                  Upper(detected.module_id).c_str(), same_title->build_id.c_str());
+    }
     return result;
 }
 
