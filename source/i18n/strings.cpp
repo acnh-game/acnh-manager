@@ -83,19 +83,25 @@ constexpr Entry kStrings[] = {
     {"正在卸载动森 Game Agent", "Removing Game Agent"},  /* ProgressUninstalling */
     {"请不要关机,也不要退出应用", "Do not power off or leave the app"},  /* ProgressNote */
     {"当前文件", "Current file"},  /* LabelProgressFile */
-    {"聊天码是什么?", "What is a chat code?"},  /* GuideTitle */
-    {"游戏里能直接把物品放进背包的短码:物品编号的十六进制写法,例如 9C9。", "A short code that puts an item straight into your bag: the item's id written in hex, for example 9C9."},  /* GuideWhat */
-    {"在游戏里打开聊天栏(按 R), 行首输入 /9c9 再发送, 则会在背包第一个槽位生成\"金矿\"", "Open the chat in game (press R) and send a line that starts with /9c9: the first pocket slot gets a \"gold nugget\"."},  /* GuideHow */
-    {"一行一次可以写入多个聊天码, 用空格隔开, 最多 10 个, 例如: /9c9 9c6 9c4", "One line can carry several codes, separated by spaces, up to 10, for example: /9c9 9c6 9c4"},  /* GuideHowMore */
-    {"编号从《森友物码册》小程序里查:搜到物品就能复制它的聊天码。", "Look the id up in the mini-app: find the item and copy its chat code."},  /* GuideWhere */
+    {"动森游戏", "Animal Crossing"},  /* GuideNodeGame */
+    {"Game Agent", "Game Agent"},  /* GuideNodeAgent */
+    {"游戏内执行", "Runs in game"},  /* GuideNodeAgentSub */
+    {"ACNH-Manager", "ACNH-Manager"},  /* GuideNodeManager */
+    {"安装 / 更新", "Install / update"},  /* GuideNodeManagerSub */
+    {"《森友物码册》", "Catalogue app"},  /* GuideNodeMiniApp */
+    {"扫码 / 浏览 / 发送", "Pair / browse / send"},  /* GuideNodeMiniAppSub */
+    {"安装", "Install"},  /* GuideArrowInstall */
+    {"操作", "Operate"},  /* GuideArrowOperate */
+    {"主要能力：小程序一键物品送入游戏背包；我的设计（浏览、试穿、穿戴与整理）；岛屿清洁。", "Main features: one-tap item delivery to in-game pockets; My Design (browse, preview, wear, organize); island cleaning."},  /* GuideFeatures */
+    {"里数、铃钱与游戏时间；连接面板；存档与导出；游戏相册；反应与舞蹈编排。", "Nook Miles, Bells, game time; connection panel; saves and export; game album; reactions and dances."},  /* GuideFeaturesMore */
+    {"日常：游戏 + 小程序。Manager 只在安装和更新时使用。", "Day to day: game + Catalogue app. Use Manager only to install or update."},  /* GuideFlow */
     {"微信小程序", "WeChat mini-app"},  /* GuideMiniAppTitle */
     {"微信扫一扫，打开《森友物码册》", "Scan with WeChat to open the catalogue"},  /* GuideScan */
-    {"聊天码使用指南", "Chat-code guide"},  /* GuideWebTitle */
+    {"森友物码册指南", "Catalogue guide"},  /* GuideWebTitle */
     {"扫码打开网页版指南", "Scan to open the web guide"},  /* GuideWebScan */
-    {"指南", "Guide"},  /* GuideWebMark */
+    {"指南", "Web"},  /* GuideWebMark */
     {"功能说明", "Guide"},  /* TabGuide */
-    /* Short marks that fit inside the two QR codes and follow the interface language. */
-    {"物码", "Codes"},  /* GuideMark */
+    {"物码", "Code"},  /* GuideMark */
     {"网络不可用", "no network"},  /* UpdateShortOffline */
     {"服务器返回 %ld", "server returned %ld"},  /* UpdateShortHttp */
     {"清单签名校验失败", "manifest signature check failed"},  /* UpdateShortSignature */

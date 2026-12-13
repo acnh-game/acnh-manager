@@ -306,7 +306,7 @@ constexpr int kActionTabStatus = 10;  /* L: the status page (also a touch target
 constexpr int kActionTabDetails = 11; /* R: the details page (also a touch target) */
 constexpr int kActionFooterBack = 12; /* the footer's "Ⓑ exit / back" hint */
 constexpr int kActionLanguage = 13;   /* the details page's language row */
-constexpr int kActionGuide = 14;      /* the header's "-" entry: the chat-code explainer */
+constexpr int kActionGuide = 14;      /* the header's "-" entry: the feature guide */
 constexpr int kActionGameInstall = 15; /* the header's "+" entry: the game installer (modal page) */
 constexpr int kActionInstallLocal = 16;    /* the installer's "this console" card (Y) */
 constexpr int kActionInstallDownload = 17; /* the installer's "download" card (X) */
@@ -350,7 +350,7 @@ constexpr const char *kSettingsPath = "/switch/ACNH-Manager/settings.json";
 /* The install in flight, if any: written by the engine before its first byte, read here to offer
    "continue" (design section 10).  It survives an interrupted run on purpose. */
 constexpr const char *kTaskPath = "/switch/ACNH-Manager/install-task.json";
-constexpr const char *kChatCodeGuideUrl = "https://lextuo.com/acnh-chat-code/guide/";
+constexpr const char *kCatalogueGuideUrl = "https://lextuo.com/acnh-chat-code/guide/";
 
 /* Header tab layout lives in ui/header_tabs.hpp so the host tests can pin it; these two
    constants have to agree with it. */
@@ -494,10 +494,10 @@ bool App::Init(acnh_manager::Log *log, FsFileSystem &sd, std::string *error) {
     }
     m_update_task.SetLog(log);
     m_manager_task.SetLog(log);
-    /* The chat-code explainer reads its code once; empty when the build carries none. */
+    /* The feature guide reads its QR codes once; empty when the build carries none. */
     m_guide_qr = ui::QrMatrix::FromEmbedded();
     /* High error correction leaves room for the small centered brand mark. */
-    m_guide_web_qr = util::EncodeQr(kChatCodeGuideUrl, 3);
+    m_guide_web_qr = util::EncodeQr(kCatalogueGuideUrl, 3);
     LoadSettings();
     RefreshFooterText();
     Trace("ui: font init ...");
@@ -1810,7 +1810,7 @@ void App::HandleKeys(u32 down) {
             return;
         }
         if ((down & HidNpadButton_Minus) != 0) {
-            /* - is the chat-code explainer, from any page: the first press opens it, the next one
+            /* - is the feature guide, from any page: the first press opens it, the next one
                (or B) goes back.  It is also the ring's last stop, so it is a shortcut now rather
                than the only way in.  Exiting stays on B, which is where the footer points. */
             ToggleGuide();
@@ -4305,9 +4305,8 @@ QrPlateLayout DrawQrCodePlate(Surface surface, const Matrix &qr, int x, int y, i
     return out;
 }
 
-/* The chat-code explainer.  Text first (what a code is, how to send one, where the numbers come
-   from), then the mini-app's code with its caption and the guide address for people who would
-   rather not install WeChat. */
+/* The feature guide.  A compact relationship diagram answers what each piece does before the
+   QR card presents the two setup paths. */
 void App::RenderGuide(Surface surface) {
     /* Read-only page: no controls of its own (the header tabs and the footer come from the
        shared chrome, and both go through the action table). */
@@ -4318,26 +4317,124 @@ void App::RenderGuide(Surface surface) {
     const int page_bottom = surface.height - kFooterHeight - kCardGap;
     const Surface page = surface.Clipped(0, page_top, surface.width, page_bottom - page_top);
 
-    std::vector<Row> rows;
-    rows.push_back({nullptr, Tr(i18n::StringId::GuideTitle), kText, 1, kFontTitle});
-    rows.push_back({nullptr, Tr(i18n::StringId::GuideWhat), kText, 2});
-    rows.push_back({nullptr, Tr(i18n::StringId::GuideHow), kText, 2});
-    rows.push_back({nullptr, Tr(i18n::StringId::GuideHowMore), kText, 2});
-    rows.push_back({nullptr, Tr(i18n::StringId::GuideWhere), kText, 2});
-    /* Let DrawCard size the card: it adds the top and bottom padding itself and only clamps to
-       `bottom`.  Handing it a pre-computed bottom that already included one padding made it
-       clamp away the *top* padding, which left the last line sitting on the card's edge. */
-    const int text_card_bottom =
-        DrawCard(page, page_top, page_bottom, width, value_width, nullptr, rows, kRowGap, false,
-                 kCardPadBottom);
+    constexpr int kDiagramHeight = 350;
+    const int diagram_top = page_top;
+    FillRoundedRect(page, kMargin, diagram_top, width, kDiagramHeight, 16, kBorder);
+    FillRoundedRect(page, kMargin + 3, diagram_top + 3, width - 6, kDiagramHeight - 6, 14, kCard);
+
+    const int inner_x = kMargin + kCardPadX;
+    const int inner_width = width - kCardPadX * 2;
+    struct GuideNode {
+        int x;
+        int y;
+        int w;
+        int h;
+        i18n::StringId title;
+        i18n::StringId subtitle;
+    };
+    const auto draw_node = [&](const GuideNode &node) {
+        FillRoundedRect(page, node.x, node.y, node.w, node.h, 14, kBorder);
+        FillRoundedRect(page, node.x + 3, node.y + 3, node.w - 6, node.h - 6, 11, kCard);
+
+        const int title_size = node.h >= 80 ? kFontHeading : kFontBody;
+        const int title_height = m_font.LineHeight(title_size);
+        const int subtitle_height = m_font.LineHeight(kFontSmall);
+        const int text_height = title_height + 4 + subtitle_height;
+        const int title_y = node.y + (node.h - text_height) / 2;
+        const std::string node_title =
+            m_font.Fit(Tr(node.title), title_size, node.w - 24, 1);
+        const int title_width = m_font.Measure(node_title, title_size);
+        m_font.DrawBold(page, node.x + (node.w - title_width) / 2, title_y, title_size,
+                        kText, node_title.c_str());
+
+        const std::string subtitle =
+            m_font.Fit(Tr(node.subtitle), kFontSmall, node.w - 24, 1);
+        const int subtitle_width = m_font.Measure(subtitle, kFontSmall);
+        m_font.Draw(page, node.x + (node.w - subtitle_width) / 2,
+                    title_y + title_height + 4, kFontSmall, kSubtle, subtitle.c_str());
+    };
+
+    constexpr int kSideW = 268;
+    constexpr int kGameW = 424;
+    constexpr int kNodeGap = 96;
+    constexpr int kSideH = 112;
+    constexpr int kGameH = 188;
+    constexpr int kSideY = diagram_top + 52;
+    constexpr int kGameY = diagram_top + 28;
+    const int manager_x = inner_x;
+    const int game_x = manager_x + kSideW + kNodeGap;
+    const int mini_x = game_x + kGameW + kNodeGap;
+    draw_node({manager_x, kSideY, kSideW, kSideH, i18n::StringId::GuideNodeManager,
+               i18n::StringId::GuideNodeManagerSub});
+    draw_node({mini_x, kSideY, kSideW, kSideH, i18n::StringId::GuideNodeMiniApp,
+               i18n::StringId::GuideNodeMiniAppSub});
+
+    FillRoundedRect(page, game_x, kGameY, kGameW, kGameH, 16, kBorder);
+    FillRoundedRect(page, game_x + 3, kGameY + 3, kGameW - 6, kGameH - 6, 13, kCard);
+    const std::string game_title =
+        m_font.Fit(Tr(i18n::StringId::GuideNodeGame), kFontBody, kGameW - 40, 1);
+    m_font.DrawBold(page, game_x + 20, kGameY + 12, kFontBody, kText,
+                    game_title.c_str());
+    draw_node({game_x + 24, kGameY + 62, kGameW - 48, 100,
+               i18n::StringId::GuideNodeAgent, i18n::StringId::GuideNodeAgentSub});
+
+    const auto draw_right_arrow = [&](int x1, int x2, int y, i18n::StringId label) {
+        constexpr int kArrow = 13;
+        FillRect(page, x1, y - 1, x2 - x1 - kArrow, 3, kHeader);
+        for (int row = 0; row < kArrow; ++row) {
+            const int half = kArrow - row;
+            FillRect(page, x2 - kArrow + row, y - half, 1, half * 2 + 1, kHeader);
+        }
+        constexpr int kArrowLabelSize = 14;
+        const std::string text = m_font.Fit(Tr(label), kArrowLabelSize, x2 - x1, 1);
+        const int text_width = m_font.Measure(text, kArrowLabelSize);
+        m_font.Draw(page, x1 + (x2 - x1 - text_width) / 2, y - 30, kArrowLabelSize,
+                    kHeaderPanel, text.c_str());
+    };
+    const auto draw_left_arrow = [&](int x1, int x2, int y, i18n::StringId label) {
+        constexpr int kArrow = 13;
+        FillRect(page, x2 + kArrow, y - 1, x1 - x2 - kArrow, 3, kHeader);
+        for (int row = 0; row < kArrow; ++row) {
+            const int half = row + 1;
+            FillRect(page, x2 + row, y - half, 1, half * 2 + 1, kHeader);
+        }
+        constexpr int kArrowLabelSize = 14;
+        const std::string text = m_font.Fit(Tr(label), kArrowLabelSize, x1 - x2, 1);
+        const int text_width = m_font.Measure(text, kArrowLabelSize);
+        m_font.Draw(page, x2 + (x1 - x2 - text_width) / 2, y - 30, kArrowLabelSize,
+                    kHeaderPanel, text.c_str());
+    };
+    const int arrow_y = kSideY + kSideH / 2;
+    draw_right_arrow(manager_x + kSideW, game_x, arrow_y, i18n::StringId::GuideArrowInstall);
+    draw_left_arrow(mini_x, game_x + kGameW, arrow_y, i18n::StringId::GuideArrowOperate);
+
+    const int summary_y = diagram_top + 244;
+    const int summary_width = inner_width;
+    const std::string features =
+        m_font.Fit(Tr(i18n::StringId::GuideFeatures), kFontSmall, summary_width - 16, 1);
+    const std::string feature_more =
+        m_font.Fit(Tr(i18n::StringId::GuideFeaturesMore), kFontSmall, summary_width - 16, 1);
+    const int feature_line_height = m_font.LineHeight(kFontSmall);
+    constexpr int kFeatureLines = 2;
+    const int feature_height = kFeatureLines * feature_line_height;
+    FillRect(page, inner_x, summary_y - 12, summary_width, 2, kBorder);
+    FillRoundedRect(page, inner_x, summary_y + 2, 4, feature_height + 28, 2, kHeader);
+    m_font.Draw(page, inner_x + 16, summary_y, kFontSmall, kText, features.c_str(),
+                summary_width - 16);
+    m_font.Draw(page, inner_x + 16, summary_y + feature_line_height, kFontSmall, kText,
+                feature_more.c_str(), summary_width - 16);
+    const std::string flow =
+        m_font.Fit(Tr(i18n::StringId::GuideFlow), kFontSmall, summary_width, 1);
+    m_font.Draw(page, inner_x + 16, summary_y + feature_height + 2, kFontSmall,
+                kSubtle, flow.c_str(), summary_width - 16);
 
     /* The two scan routes share one card: mini-app code and copy on the left, web-guide copy and
        code mirrored on the right.  A fixed plate size keeps both codes visually equal. */
-    const int card_top = text_card_bottom; /* DrawCard's return value already skips the gap */
+    const int card_top = diagram_top + kDiagramHeight + kCardGap;
     constexpr int kQrCardPad = 12;
     constexpr int kQrPlateMax = 216;
     const int available = page_bottom - card_top;
-    const int plate_side = std::clamp(available - kQrCardPad * 2, 160, kQrPlateMax);
+    const int plate_side = std::clamp(available - kQrCardPad * 2, 144, kQrPlateMax);
     const int card_height = std::max(plate_side + kQrCardPad * 2, 120);
     FillRoundedRect(page, kMargin, card_top, width, card_height, 14, kCard);
     StrokeRect(page, kMargin, card_top, width, card_height, 3, kBorder);
@@ -4398,29 +4495,27 @@ void App::RenderGuide(Surface surface) {
         };
 
         const auto mark = [&](const QrPlateLayout &layout, i18n::StringId id) {
-            constexpr int kMarkPlateW = 80;
-            constexpr int kMarkPlateH = 52;
-            constexpr int kMarkFont = 24;
-            constexpr int kMarkBiasY = 5;
+            const int mark_width = std::clamp(layout.code_side * 34 / 100, 48, 64);
+            const int mark_height = std::clamp(layout.code_side * 20 / 100, 30, 40);
+            const int mark_font = std::clamp(mark_width / 3, 12, 16);
+            constexpr int kMarkBiasY = 2;
             const int qr_centre_x = layout.code_x + layout.code_side / 2;
             const int qr_centre_y = layout.code_y + layout.code_side / 2;
-            FillRoundedRect(page, qr_centre_x - kMarkPlateW / 2,
-                            qr_centre_y - kMarkPlateH / 2, kMarkPlateW, kMarkPlateH, 8,
+            FillRoundedRect(page, qr_centre_x - mark_width / 2,
+                            qr_centre_y - mark_height / 2, mark_width, mark_height, 6,
                             Color{0xFF, 0xFF, 0xFF, 0xFF});
-            const std::string text = m_font.Fit(Tr(id), kMarkFont, kMarkPlateW, 1);
-            const int text_width = m_font.Measure(text, kMarkFont);
+            const std::string text = m_font.Fit(Tr(id), mark_font, mark_width - 4, 1);
+            const int text_width = m_font.Measure(text, mark_font);
             m_font.DrawBold(page, qr_centre_x - text_width / 2,
-                            qr_centre_y - m_font.LineHeight(kMarkFont) / 2 + kMarkBiasY,
-                            kMarkFont, kText, text.c_str());
+                            qr_centre_y - m_font.LineHeight(mark_font) / 2 + kMarkBiasY,
+                            mark_font, kText, text.c_str());
         };
 
         if (has_mini) {
             const int qr_x = kMargin + kCardPadX;
             const QrPlateLayout layout =
                 DrawQrCodePlate(page, m_guide_qr, qr_x, plate_y, plate_side);
-            if (layout.module > 0) {
-                mark(layout, i18n::StringId::GuideMark);
-            }
+            mark(layout, i18n::StringId::GuideMark);
             copy(mini_text_x, mini_text_right - mini_text_x, copy_top,
                  i18n::StringId::GuideMiniAppTitle,
                  {i18n::StringId::GuideScan}, true);
@@ -4430,22 +4525,20 @@ void App::RenderGuide(Surface surface) {
             const int qr_x = kMargin + width - kCardPadX - plate_side;
             const QrPlateLayout layout =
                 DrawQrCodePlate(page, m_guide_web_qr, qr_x, plate_y, plate_side);
-            if (layout.module > 0) {
-                mark(layout, i18n::StringId::GuideWebMark);
-            }
+            mark(layout, i18n::StringId::GuideWebMark);
             copy(web_text_x, web_text_right - web_text_x, copy_top,
                  i18n::StringId::GuideWebTitle,
                  {i18n::StringId::GuideWebScan}, false);
         }
     } else {
-        /* No code in this build: say where the numbers come from instead of leaving a hole. */
+        /* No code in this build: keep the order of use where the QR card would have been. */
         m_font.Draw(page, kMargin + kCardPadX, card_top + 26, kFontBody, kText,
-                    m_font.Fit(Tr(i18n::StringId::GuideWhere), kFontBody, value_width, 3),
+                    m_font.Fit(Tr(i18n::StringId::GuideFlow), kFontBody, value_width, 3),
                     value_width);
     }
 }
 
-/* One place for "open the chat-code explainer, or leave it": the + key and the header's "+"
+/* One place for "open the feature guide, or leave it": the - key and the header's "-"
    entry both come through here, so they cannot drift apart. */
 void App::ToggleGuide() {
     if (m_page == Page::Guide) {
