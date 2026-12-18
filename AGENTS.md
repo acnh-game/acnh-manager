@@ -93,9 +93,9 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   Agent 版本、协议、ABI、dirty、build flags 只是元数据**。未来已签名 Agent 不应要求同步升级
   Manager；严格 release 构建策略由 acnh-agent 自己的发布审计执行。
 - 过程性材料(spike 日志、截图、构建输出)放已忽略的 `build/scratch/`,不进 `docs/`。
-- **指南站不再保存发布二进制或发布元数据**：页面直接读取 API 的签名 Manifest，
-  Manager/Agent 发布不再修改 `src/acnh-chat-code-guide`。只有页面自身代码变化时才单独构建、
-  提交和部署指南站。
+- **Manager/Agent 发布链与指南站解耦**：页面直接读取 API 的签名 Manifest，
+  `src/acnh-chat-code-guide` 不保存发布二进制或发布元数据。Manager/Agent 发布不得修改、
+  构建、提交、部署或检查指南仓库/站点；只有指南页面自身变化时才由指南仓库独立维护和部署。
 - 新增/改名/删除工具或文档时,同一次改动内更新 `docs/tools-guide.md` 与本文档导航。
 - **退出路径不许改回"返回加载器"**:`source/main.cpp` 必须保留 `__nx_applet_exit_mode = 1`。
   hbl 整个相册会话只用一个进程,退回加载器会把 applet 的显示层留在进程里累积,数次启动/退出后
@@ -126,7 +126,7 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   (占位与已打开的卡上文件)时把他带走,而且不走 `LeaveGameInstall()` 的清理。
 - **开发通道只许留在开发机上**:`/switch/ACNH-Manager/dev-manifest.json` 与 `payload/` 是
   `tools/make-dev-manifest.py` 生成的调试素材,正式通道(内嵌发布)优先,它们只在"内嵌通道不可用
-  且详情页显式允许"时才被读取。**发布包、商店包、指南站下发物、用户卡上都不得包含这两个**;
+  且详情页显式允许"时才被读取。**发布包、商店包与用户卡上都不得包含这两个**;
   开发卡上的这份必须与当前发布版一致(刷法:把 `packaging/agent/<版本>/` 的三个产物与
   `manifest.json` 推到 `payload/` 与 `dev-manifest.json`),避免回退时装到过期 payload。
 - **交给 `fs*` 的缓冲必须自己盖住整个声明窗口**:`fs*` 按声明长度 `FS_MAX_PATH`(0x301)映射一段
@@ -145,8 +145,8 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
   公钥 `data/agent_pubkey.bin` 与 `data/agent_ed25519_pubkey.bin` 入库并编进 NRO。
 - **API 上传完成后才能更新 Gitee 入口**：必须先通过 `publish-static-release.py --apply`
   上传并公网回读 API 的 `acnh-manager-<APP_VERSION>.nro`、清单和签名，再提交/推送 Gitee 根 Manifest，最后运行
-  `tools/check-distribution.py`。Manager/Agent 发布不再修改指南站发布数据；指南页直接读取
-  API 的签名 Manifest。官方商店 PR 落后只标为 PENDING。
+  `tools/check-distribution.py`。该检查只核对 Manager/Agent 自有发布渠道，不访问指南站。
+  官方商店 PR 落后只标为 PENDING。
 - **只发布 Manager 必须走两阶段标准流程**：先运行 `tools/release.sh --prepare-forwarder`，
   提交 `data/forwarder_nsp.bin` 与 `data/forwarder_nsp_meta.bin`；再从干净树运行
   `tools/release.sh --manager-only`。后者从 `packaging/agent-lock.json` 复用已发布 agent，

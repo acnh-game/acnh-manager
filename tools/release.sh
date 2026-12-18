@@ -302,5 +302,5 @@ fi
 echo
 echo "Manager build, API assets, and Gitee compatibility bridge are ready."
 echo "The release is not complete until the API static release is uploaded and verified."
-echo "After committing and deploying the guide, run:"
+echo "After uploading the API release and pushing both remotes, run:"
 echo "  python3 tools/check-distribution.py"

@@ -1,7 +1,7 @@
 # 发布流程
 
-目标:把一个**已验证的** acnh-agent 构建与安装器一起发布到官方 Homebrew App Store,并保持
-指南站、商店包、NRO 内嵌 payload 三处版本一致。
+目标:把一个**已验证的** acnh-agent 构建与安装器一起发布到官方 Homebrew App Store，
+并保持 API/Gitee 发布面、版本化 NRO、商店包与内嵌 payload 一致。
 
 ## 1. 一条命令跑完整条链
 
@@ -79,9 +79,9 @@ agent 仓库已有开发提交、但这些提交尚未形成新的正式发布�
    ```
 3. 可选:`gitee release create --tag v<版本> -n "ACNH-Manager <版本>" -b "<说明 + raw 下载地址>"`
    建一个给人看的发行版页面。
-Manager/Agent 发布**不修改指南站发布数据**：指南页直接读取 API 的签名 Manifest 和
-`manager.url`。不要求同步 NRO、Agent 三件套或 `agent-files.json` 到指南站仓库；
-只有页面代码本身变化时才单独构建、提交和部署指南站。
+Manager/Agent 发布链**不操作指南站**：不修改、不构建、不提交、不部署，也不把指南站点
+纳入发布检查。指南站是独立消费者，自己直接读取 API 的签名 Manifest 和 `manager.url`；
+只有页面代码或内容本身变化时才由指南仓库独立构建、提交和部署。
 
 **没 push 就等于没发布**:旧版 Manager 仍从 Gitee 读取清单，2.4.6 及之后读取 API。
 Gitee 清单、API 清单或任一签名留在本地时，相应客户端会把更新入口当作不可用。
@@ -92,8 +92,8 @@ Gitee push 仍不等于全渠道发布完成。API 上传并回读通过后必�
 python3 tools/check-distribution.py
 ```
 
-它核对本地版本化 NRO、API Manifest、Gitee 镜像、指南页的 API 接入状态，并确认旧
-`agent-files.json`/本地 NRO 路径已经退役。官方商店版本单独打印为 current/PENDING；只有显式传入
+它只核对 Manager/Agent 自有渠道：本地版本化 NRO、API Manifest、Gitee 镜像及
+`switch.cdn.fortheusers.org` 商店版本，不访问指南站。官方商店版本单独打印为 current/PENDING；只有显式传入
 `--require-store` 才把商店落后视为失败。只有本命令对自有渠道返回成功后，才能报告
 ”全渠道发布完成“。`tools/release.sh` 本身只负责构建、API 静态目录和 Gitee 输入，结束时不会再声称整次
 发布已经完成。
@@ -188,7 +188,7 @@ Manager NRO。标准顺序如下：
 9. 运行 `check-distribution.py`。
 
 这条路径**不修改** `APP_VERSION`、`packaging/agent-lock.json`、`data/`、现有
-`packaging/nro/acnh-manager-<APP_VERSION>.nro` 或指南页兜底 payload。新安装或离线回退仍使用
+`packaging/nro/acnh-manager-<APP_VERSION>.nro`，也不操作指南仓库。新安装或离线回退仍使用
 Manager NRO 内嵌的旧 Agent；联网更新中心会看到新 Agent 并执行正常的下载、逐文件校验与安装。
 旧入口 `publish-agent-channel.sh` 保持停用，因为它既不上传 API，也不会同步
 `packaging/static/`，不能完成当前双源发布。

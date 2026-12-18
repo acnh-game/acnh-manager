@@ -15,7 +15,6 @@ from served_manifest import strip_legacy_agent_compat
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-GUIDE_ROOT = "https://lextuo.com/acnh-chat-code/guide/"
 STATIC_ROOT = "https://api.lextuo.com/acnh/releases/"
 UPSTREAM_REPO = "https://switch.cdn.fortheusers.org/repo.json"
 MAX_JSON = 2 * 1024 * 1024
@@ -41,16 +40,6 @@ def fetch_json(url: str) -> dict:
     if not isinstance(value, dict):
         raise ValueError(f"{url} is not a JSON object")
     return value
-
-
-def http_status(url: str) -> int:
-    request = urllib.request.Request(
-        url, headers={"User-Agent": "ACNH-Manager-distribution-check/1"})
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            return response.status
-    except urllib.error.HTTPError as error:
-        return error.code
 
 
 def app_version() -> str:
@@ -259,36 +248,6 @@ def main(argv: list[str] | None = None) -> int:
                          "manifest manager hash matches")
     except (OSError, ValueError, urllib.error.URLError) as error:
         report.check(False, "Gitee endpoints are readable", str(error))
-
-    print("\n[sh1 guide]")
-    try:
-        for page in ("index.html", "how-to-install.html"):
-            report.check(http_status(GUIDE_ROOT + page) == 200,
-                         f"guide page is available: {page}")
-        for script in ("how-to-install.js",):
-            text = fetch(GUIDE_ROOT + script, MAX_JSON).decode("utf-8", "replace")
-            report.check(MANIFEST_URL in text,
-                         f"{script} reads the API release manifest")
-            report.check("manager.url" in text,
-                         f"{script} uses the Manifest's manager.url")
-            report.check("gitee.com" not in text,
-                         f"{script} does not send guide downloads to Gitee")
-            report.check("agent-files.json" not in text,
-                         f"{script} no longer reads agent-files.json")
-        report.check(
-            http_status(GUIDE_ROOT + "agent-files.json") == 404,
-            "legacy guide agent-files.json is retired")
-        report.check(
-            http_status(GUIDE_ROOT + "switch/ACNH-Manager/acnh-manager.nro") == 404,
-            "legacy guide NRO copy is retired")
-        for name in ("subsdk9", "main.npdm", "acnh-agent.version"):
-            report.check(
-                http_status(
-                    GUIDE_ROOT +
-                    "atmosphere/contents/01006F8002326000/exefs/" + name) == 404,
-                f"legacy guide exefs copy is retired: {name}")
-    except (OSError, ValueError, urllib.error.URLError) as error:
-        report.check(False, "SH1 guide endpoints are readable", str(error))
 
     print("\n[official store]")
     store_ok = False

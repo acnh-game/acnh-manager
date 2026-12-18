@@ -155,6 +155,14 @@ class ReleaseAssetTests(unittest.TestCase):
             value = json.loads(manifest.read_text())
             self.assertEqual(value["manager"]["url"], nro_url("2.4.0"))
 
+    def test_release_distribution_checks_do_not_depend_on_guide(self):
+        checker = (REPO / "tools" / "check-distribution.py").read_text(
+            encoding="utf-8")
+        release = (REPO / "tools" / "release.sh").read_text(encoding="utf-8")
+        self.assertNotIn("acnh-chat-code/guide", checker)
+        self.assertNotIn("sh1 guide", checker)
+        self.assertNotIn("deploying the guide", release)
+
 
 if __name__ == "__main__":
     unittest.main()
