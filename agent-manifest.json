@@ -48,5 +48,12 @@
         }
       ]
     }
-  ]
+  ],
+  "manager": {
+    "version": "2.5.0",
+    "url": "https://api.lextuo.com/acnh/releases/manager/acnh-manager-2.5.0.nro",
+    "size": 4384909,
+    "sha256": "c602efa64b3c8b848b1f13f82fdb72424f96a6696e53e94982396428b6d45485",
+    "changelog": ""
+  }
 }
