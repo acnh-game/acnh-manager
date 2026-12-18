@@ -265,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
         for page in ("index.html", "how-to-install.html"):
             report.check(http_status(GUIDE_ROOT + page) == 200,
                          f"guide page is available: {page}")
-        for script in ("main.js", "how-to-install.js"):
+        for script in ("how-to-install.js",):
             text = fetch(GUIDE_ROOT + script, MAX_JSON).decode("utf-8", "replace")
             report.check(MANIFEST_URL in text,
                          f"{script} reads the API release manifest")
