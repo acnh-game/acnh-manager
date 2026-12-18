@@ -161,6 +161,11 @@ agent-manifest.json.ed25519.sig    Ed25519 签名(当前客户端强制验证)
 Agent 1.15.10 读取 1.15.9 schema 3 配对数据时的兼容问题，并把内嵌清单的 Agent `baseUrl`
 统一到 API 版本化路径。
 
+2.5.0 的发布锁与内嵌 payload 为 `acnh-agent 1.17.0`
+(commit `3d26279a5674`, tag `release-1.17.0`, release `buildFlags=262`)。这一版把受控相册
+删除、`caps:a` 权限、MyDesign 计划槽位幂等重试与 1.16.2 的实态相册刷新一起交付，并同步
+更新 Manager 的功能说明页、已安装/运行中构建判定和 2.5.0 forwarder。
+
 ### 2.1 后续只发布 Agent 通道
 
 后续发布新 Agent 时，先完成 Agent 正式发布和导入门控，再用
@@ -287,10 +292,11 @@ python3 tools/make-store-package.py       # 产出 build/scratch/store/
 但审核有裁量权;被拒或排队期间,**API 的直链兜底**必须可用(见第 6 节)。
 
 当前发布状态:1.0.1 的初始收录 PR #852 与 2.2.1 的升级 PR
-[#975](https://github.com/fortheusers/switch-hbas-repo/pull/975) 已合并;2.4.7 由
-[#1166](https://github.com/fortheusers/switch-hbas-repo/pull/1166) 提交。旧 2.4.6 PR
-#1163 已关闭并删除旧分支,更早的 #1080/#1161/#1162 也保持关闭。2.4.7 PR 等待商店
-维护者审核与合并，`deploy` CI 与布局检查已通过。
+[#975](https://github.com/fortheusers/switch-hbas-repo/pull/975) 已合并;2.4.7 的
+[#1166](https://github.com/fortheusers/switch-hbas-repo/pull/1166) 已合并。2.5.0 由新 PR
+[#1219](https://github.com/fortheusers/switch-hbas-repo/pull/1219) 提交，`deploy` CI 与
+Manifest 布局检查已通过，等待商店维护者审核；旧 2.4.6 PR #1163、更早的
+#1080/#1161/#1162 保持关闭。
 
 ## 6. 托管与直链(API 正式源 + Gitee 镜像)
 
@@ -381,6 +387,6 @@ API 清单两份签名和 API 稳定 Manifest。顺序固定为
 - **发布端的连通性**:托管方的可达性会变(历史上换过一次,当时那家在作者网络上整条链路超时),
   所以每次换托管方或发版都要先核对 raw 地址能匿名取到东西,再谈 App 侧;App 侧对失败的处理是
   如实报错并静默退回内置版本,真机是否稳定以 `docs/device-acceptance.md` 的验收记录为准;
-- **商店收录**:2.4.7 的商店 PR #1166 已提交，旧 2.4.6 PR #1163 已关闭并删除分支。
-  1.0.1 的初始收录 PR #852 与 2.2.1 的升级 PR #975 已合并。这里记录的是发布动作状态，
+- **商店收录**:2.5.0 的商店 PR #1219 已通过 CI，等待维护者合并；2.4.7 的 PR #1166
+  已合并。1.0.1 的初始收录 PR #852 与 2.2.1 的升级 PR #975 已合并。这里记录的是发布动作状态，
   不是代码功能缺口。

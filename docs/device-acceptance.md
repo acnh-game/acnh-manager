@@ -1954,3 +1954,23 @@ ACNH-Manager 2.4.7 内嵌 ACNH Agent 1.15.11。先在候选提交 `0de59f5` 导�
 - Gitee `v2.4.7` Release 与 GitHub `v2.4.7` Release 已创建，GitHub Release 附同名 NRO；
 - 商店 PR #1166 已提交，`deploy` CI 与 Manifest 布局检查通过，等待商店维护者审核；
 - 本次发布不包含 Manager 界面或安装流程改动，因此没有新增真机界面验收结论。
+
+## 2.5.0 发布构建与分发验收(2026-12-18)
+
+ACNH-Manager 2.5.0 内嵌 ACNH Agent 1.17.0。先在提交 `7b1f22b` 导入 Agent 与重新生成的
+forwarder，再从干净树执行 `tools/release.sh --manager-only`。最终 NRO 构建戳为
+`2026-12-18T02:53:04Z+7b1f22b+src:decb2ee5+release`，不含 `-dirty` 或 `+devaids`。
+
+- NRO 大小 `4,384,909 B`；
+- NRO SHA-256 `c602efa64b3c8b848b1f13f82fdb72424f96a6696e53e94982396428b6d45485`；
+- `tools/verify-release.py --nro` 138 项检查全部通过；
+- 发布锁与内嵌 payload 均为 Agent 1.17.0 / commit `3d26279a5674` / tag `release-1.17.0`；
+- Agent 的 host tests、158 个 Python 测试和 `make audit` 通过；
+- Manager 的 16 个 host tests、4088 项断言与 i18n 顺序检查通过；
+- API 正式源的 Agent 三件套、Manager NRO、Manifest 与双签均完成公网逐字节回读；
+- Gitee 镜像、API 正式源与指南页 API 接入通过 `tools/check-distribution.py`；
+- 上游 `spinarak` 打包出的 NRO 与发布件逐字节一致，生成的 `info.json` 与安装 Manifest 匹配；
+- Gitee `v2.5.0` Release 与 GitHub `v2.5.0` Release 已创建，GitHub Release 附同名 NRO；
+- 商店 PR #1219 的 `deploy` CI 与 Manifest 布局检查通过，等待商店维护者审核；
+- 本次发布流程没有新增 Manager 实机界面验收；Agent 1.17.0 相册删除的实机验证记录见
+  Agent 仓库的发布说明。
