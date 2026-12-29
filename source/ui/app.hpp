@@ -175,7 +175,11 @@ private:
     bool HasOwnBackButton() const;
     void RenderHome(Surface surface);
     void RenderDetails(Surface surface);
+    enum class LogSource { Manager, Agent };
     void OpenLogViewer();
+    void OpenAgentLogViewer();
+    void ToggleLogSource();
+    void LoadAgentLog();
     void RenderLog(Surface surface);
     void ScrollLog(int direction);
     void ClearCurrentLog();
@@ -618,6 +622,8 @@ private:
     bool m_log_view_enabled{false};
     bool m_log_view_found{false};
     bool m_log_switch_enabled{false};
+    bool m_agent_log_incomplete{false};
+    LogSource m_log_source{LogSource::Manager};
     std::string m_log_view_error{};
 
     bool m_allow_dev_manifest{false};

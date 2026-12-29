@@ -23,6 +23,7 @@
 #include "net/http_page.hpp"
 #include "payload/embedded.hpp"
 #include "log.hpp"
+#include "agent_log.hpp"
 #include "net/update_policy.hpp"
 #include "version.hpp"
 #include "util/fs_path.hpp"
@@ -332,6 +333,7 @@ constexpr int kActionLogEnable = 36;       /* Log page: enable runtime logging (
 constexpr int kActionLogDisable = 37;      /* Log page: disable runtime logging (X) */
 constexpr int kActionUpdateExit = 38;      /* Update Center: exit applet to HOME */
 constexpr int kActionLogClear = 39;        /* Log page: truncate the current log file (-) */
+constexpr int kActionLogSource = 40;       /* Log page: switch Manager / Game Agent source (ZR) */
 
 constexpr bool IsHomeFocusAction(int id) {
     return id == kActionPrimary || id == kActionCheckUpdate || id == kActionUninstall ||
@@ -1752,11 +1754,14 @@ void App::HandleKeys(u32 down) {
         if ((down & HidNpadButton_B) != 0) {
             m_page = Page::Details;
             m_focus = -1;
+        } else if ((down & HidNpadButton_ZR) != 0) {
+            ToggleLogSource();
         } else if ((down & HidNpadButton_Y) != 0) {
             EnableLogSwitch();
         } else if ((down & HidNpadButton_X) != 0) {
             DisableLogSwitch();
-        } else if ((down & HidNpadButton_Minus) != 0) {
+        } else if (m_log_source == LogSource::Manager &&
+                   (down & HidNpadButton_Minus) != 0) {
             ClearCurrentLog();
         } else if ((down & HidNpadButton_Up) != 0) {
             ScrollLog(+1);
@@ -2095,6 +2100,10 @@ void App::ActivateAction(int id) {
             }
             break;
         case Page::Log:
+            if (id == kActionLogSource) {
+                ToggleLogSource();
+                return;
+            }
             if (id == kActionLogEnable) {
                 EnableLogSwitch();
                 return;
@@ -2104,7 +2113,7 @@ void App::ActivateAction(int id) {
                 return;
             }
             if (id == kActionLogClear) {
-                ClearCurrentLog();
+                if (m_log_source == LogSource::Manager) ClearCurrentLog();
                 return;
             }
             if (id == kActionFooterBack) {
@@ -2426,8 +2435,12 @@ void App::RenderHeader(Surface surface) {
            the rest of the display for lines the user can show to support. */
         FillRect(surface, 0, 0, surface.width, kLogHeaderHeight, kHeader);
         m_font.DrawBold(surface, 18, 4, kFontHeading, kOnHeader,
-                        Tr(i18n::StringId::PageLogTitle));
-        const char *path = "/switch/ACNH-Manager/log.txt";
+                        Tr(m_log_source == LogSource::Agent
+                               ? i18n::StringId::PageAgentLogTitle
+                               : i18n::StringId::PageLogTitle));
+        const char *path = m_log_source == LogSource::Agent
+                               ? "/agent.log"
+                               : "/switch/ACNH-Manager/log.txt";
         const int path_width = m_font.Measure(path, kFontSmall);
         m_font.Draw(surface, surface.width - 18 - path_width, 11, kFontSmall,
                     kHeaderSubtle, path);
@@ -2541,17 +2554,34 @@ void App::AddChromeActions(int surface_width, int surface_height) {
         m_actions.push_back(
             {kActionFooterBack, Rect{8, y, 50 + back_width, kLogFooterHeight}, true});
         const char *toggle =
-            Tr(m_log_switch_enabled ? i18n::StringId::BtnLogOff
-                                    : i18n::StringId::BtnLogOn);
+            Tr((m_log_source == LogSource::Agent
+                    ? m_log_view_found
+                    : m_log_switch_enabled)
+                   ? i18n::StringId::BtnLogOff
+                   : i18n::StringId::BtnLogOn);
         const int toggle_width = m_font.Measure(toggle, kFontSmall);
         m_actions.push_back(
-            {m_log_switch_enabled ? kActionLogDisable : kActionLogEnable,
+            {(m_log_source == LogSource::Agent
+                  ? m_log_view_found
+                  : m_log_switch_enabled)
+                 ? kActionLogDisable
+                 : kActionLogEnable,
              Rect{130, y, 58 + toggle_width, kLogFooterHeight}, true});
-        const char *clear = Tr(i18n::StringId::BtnLogClear);
-        const int clear_width = m_font.Measure(clear, kFontSmall);
-        const int clear_x = 166 + toggle_width + 24;
+        if (m_log_source == LogSource::Manager) {
+            const char *clear = Tr(i18n::StringId::BtnLogClear);
+            const int clear_width = m_font.Measure(clear, kFontSmall);
+            const int clear_x = 166 + toggle_width + 24;
+            m_actions.push_back(
+                {kActionLogClear, Rect{clear_x, y, 58 + clear_width, kLogFooterHeight}, true});
+        }
+        const char *source = Tr(m_log_source == LogSource::Agent
+                                    ? i18n::StringId::BtnManagerLog
+                                    : i18n::StringId::BtnAgentLog);
+        const int source_width = m_font.Measure(source, kFontSmall);
         m_actions.push_back(
-            {kActionLogClear, Rect{clear_x, y, 58 + clear_width, kLogFooterHeight}, true});
+            {kActionLogSource,
+             Rect{surface_width - 72 - source_width, y,
+                  72 + source_width, kLogFooterHeight}, true});
         return;
     }
     /* The installer page hides the tabs and shows the two storage blocks instead; those blocks are
@@ -2633,23 +2663,35 @@ void App::RenderFooter(Surface surface) {
         m_font.DrawBold(surface, 22, y + 7, kFontSmall, kText, "B");
         m_font.Draw(surface, 50, y + 8, kFontSmall, kSubtle,
                     Tr(i18n::StringId::LabelBack));
+        const bool logging_on = m_log_source == LogSource::Agent
+                                    ? m_log_view_found
+                                    : m_log_switch_enabled;
         FillRoundedRect(surface, 130, y + 4, 26, 26, 13, kBorder);
         m_font.DrawBold(surface, 138, y + 7, kFontSmall, kText,
-                        m_log_switch_enabled ? "X" : "Y");
+                        logging_on ? "X" : "Y");
         m_font.Draw(surface, 166, y + 8, kFontSmall, kSubtle,
-                    Tr(m_log_switch_enabled ? i18n::StringId::BtnLogOff
-                                            : i18n::StringId::BtnLogOn));
+                    Tr(logging_on ? i18n::StringId::BtnLogOff
+                                  : i18n::StringId::BtnLogOn));
         const char *toggle =
-            Tr(m_log_switch_enabled ? i18n::StringId::BtnLogOff
-                                    : i18n::StringId::BtnLogOn);
-        const int clear_x = 166 + m_font.Measure(toggle, kFontSmall) + 24;
-        FillRoundedRect(surface, clear_x, y + 4, 26, 26, 13, kBorder);
-        m_font.DrawBold(surface, clear_x + 8, y + 7, kFontSmall, kText, "-");
-        m_font.Draw(surface, clear_x + 36, y + 8, kFontSmall, kSubtle,
-                    Tr(i18n::StringId::BtnLogClear));
-        const int clear_width = m_font.Measure(Tr(i18n::StringId::BtnLogClear), kFontSmall);
-        m_font.Draw(surface, clear_x + 36 + clear_width + 24, y + 8, kFontSmall, kSubtle,
-                    Tr(i18n::StringId::PageLogScroll));
+            Tr(logging_on ? i18n::StringId::BtnLogOff
+                          : i18n::StringId::BtnLogOn);
+        const int right_edge = 166 + m_font.Measure(toggle, kFontSmall);
+        if (m_log_source == LogSource::Manager) {
+            const int clear_x = right_edge + 24;
+            FillRoundedRect(surface, clear_x, y + 4, 26, 26, 13, kBorder);
+            m_font.DrawBold(surface, clear_x + 8, y + 7, kFontSmall, kText, "-");
+            m_font.Draw(surface, clear_x + 36, y + 8, kFontSmall, kSubtle,
+                        Tr(i18n::StringId::BtnLogClear));
+        }
+
+        const char *source = Tr(m_log_source == LogSource::Agent
+                                    ? i18n::StringId::BtnManagerLog
+                                    : i18n::StringId::BtnAgentLog);
+        const int source_width = m_font.Measure(source, kFontSmall);
+        const int source_x = surface.width - 72 - source_width;
+        FillRoundedRect(surface, source_x, y + 4, 38, 26, 13, kBorder);
+        m_font.DrawBold(surface, source_x + 7, y + 7, kFontSmall, kText, "ZR");
+        m_font.Draw(surface, source_x + 46, y + 8, kFontSmall, kSubtle, source);
         return;
     }
     const int y = surface.height - kFooterHeight;
@@ -3809,6 +3851,8 @@ void App::RenderDetails(Surface surface) {
 }
 
 void App::OpenLogViewer() {
+    m_log_source = LogSource::Manager;
+    m_agent_log_incomplete = false;
     m_log_lines.clear();
     m_log_scroll = 0;
     m_log_max_scroll = 0;
@@ -3865,6 +3909,38 @@ void App::OpenLogViewer() {
     m_page = Page::Log;
     Trace("log view: %zu line(s), logging enabled=%d",
           m_log_lines.size(), m_log_view_enabled ? 1 : 0);
+}
+
+void App::LoadAgentLog() {
+    m_log_lines.clear();
+    m_log_scroll = 0;
+    m_log_max_scroll = 0;
+    m_log_view_error.clear();
+    m_log_view_enabled = false;
+    m_log_view_found = false;
+    m_agent_log_incomplete = false;
+
+    const agent_log::ReadResult result = agent_log::Read();
+    m_log_view_found = result.found;
+    m_log_view_error = result.error;
+    m_agent_log_incomplete =
+        result.found && !result.text.empty() &&
+        !agent_log::LooksComplete(result.text);
+    m_log_lines = agent_log::SplitLines(result.text);
+    m_page = Page::Log;
+}
+
+void App::OpenAgentLogViewer() {
+    m_log_source = LogSource::Agent;
+    LoadAgentLog();
+}
+
+void App::ToggleLogSource() {
+    if (m_log_source == LogSource::Manager) {
+        OpenAgentLogViewer();
+    } else {
+        OpenLogViewer();
+    }
 }
 
 void App::ScrollLog(int direction) {
@@ -3939,6 +4015,15 @@ void App::RefreshLogSwitchState() {
 
 void App::EnableLogSwitch() {
     m_log_view_error.clear();
+    if (m_log_source == LogSource::Agent) {
+        std::string error;
+        if (!agent_log::Enable(&error)) {
+            m_log_view_error = error;
+            return;
+        }
+        LoadAgentLog();
+        return;
+    }
     if (m_log_switch_enabled) {
         return;
     }
@@ -3975,6 +4060,15 @@ void App::EnableLogSwitch() {
 
 void App::DisableLogSwitch() {
     m_log_view_error.clear();
+    if (m_log_source == LogSource::Agent) {
+        std::string error;
+        if (!agent_log::Disable(&error)) {
+            m_log_view_error = error;
+            return;
+        }
+        LoadAgentLog();
+        return;
+    }
     if (!m_log_switch_enabled) {
         return;
     }
@@ -4009,7 +4103,7 @@ void App::RenderLog(Surface surface) {
     const int line_height = m_font.LineHeight(kLogFontSize);
     const int line_gap = 0;
 
-    if (!m_log_view_enabled) {
+    if (m_log_source == LogSource::Manager && !m_log_view_enabled) {
         m_font.Draw(surface, text_x, y, kLogFontSize, kWarn,
                     Tr(m_log_switch_enabled
                            ? i18n::StringId::PageLogEnabledRestart
@@ -4027,14 +4121,29 @@ void App::RenderLog(Surface surface) {
         m_font.Draw(surface, text_x, y, kLogFontSize, kWarn, message, text_width);
         y += line_height * m_font.LineCount(message, kLogFontSize, text_width);
     } else if (!m_log_view_found) {
-        if (m_log_view_enabled) {
+        if (m_log_source == LogSource::Agent) {
+            m_font.Draw(surface, text_x, y, kLogFontSize, kWarn,
+                        Tr(i18n::StringId::PageAgentLogMissing), text_width);
+            y += line_height * m_font.LineCount(
+                     Tr(i18n::StringId::PageAgentLogMissing),
+                     kLogFontSize, text_width);
+        } else if (m_log_view_enabled) {
             m_font.Draw(surface, text_x, y, kLogFontSize, kSubtle,
                         Tr(i18n::StringId::PageLogMissing));
         }
     } else if (m_log_lines.empty()) {
         m_font.Draw(surface, text_x, y, kLogFontSize, kSubtle,
-                    Tr(i18n::StringId::PageLogEmpty));
+                    Tr(m_log_source == LogSource::Agent
+                           ? i18n::StringId::PageAgentLogEmpty
+                           : i18n::StringId::PageLogEmpty));
     } else {
+        if (m_log_source == LogSource::Agent && m_agent_log_incomplete) {
+            m_font.Draw(surface, text_x, y, kLogFontSize, kWarn,
+                        Tr(i18n::StringId::PageAgentLogIncomplete), text_width);
+            y += line_height * m_font.LineCount(
+                     Tr(i18n::StringId::PageAgentLogIncomplete),
+                     kLogFontSize, text_width) + 4;
+        }
         const int content_height = content_bottom - y;
         std::size_t top_page_lines = 0;
         int top_height = 0;

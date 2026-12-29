@@ -184,6 +184,12 @@ constexpr Entry kStrings[] = {
     {"开启日志", "Turn log on"},  /* BtnLogOn */
     {"关闭日志", "Turn log off"},  /* BtnLogOff */
     {"清空当前日志", "Clear current log"},  /* BtnLogClear */
+    {"Game Agent 日志", "Game Agent log"},  /* PageAgentLogTitle */
+    {"当前没有开启 Game Agent 日志。按 Y 开启记录。", "Game Agent logging is off. Press Y to turn it on."},  /* PageAgentLogMissing */
+    {"Game Agent 日志已经开启，但还没有写入任何启动记录。可能尚未启动游戏，或 Game Agent 未加载、在记录前退出。", "Game Agent logging is on, but no startup record has been written. The game may not have started yet, or Game Agent may not have loaded or stopped before recording."},  /* PageAgentLogEmpty */
+    {"Game Agent 日志尚未完整写入，只显示已经保存的内容。", "The Game Agent log is incomplete; only the saved portion is shown."},  /* PageAgentLogIncomplete */
+    {"查看 Game Agent 日志", "View Game Agent log"},  /* BtnAgentLog */
+    {"查看 Manager 日志", "View Manager log"},  /* BtnManagerLog */
     {"%d 个文件，已逐个校验", "%d files, each one verified"},  /* ValueInstallRecord */
     {"没有安装记录", "no install record"},  /* ValueNoInstallRecord */
     {"详情", "Details"},  /* TabDetails */

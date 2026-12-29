@@ -25,6 +25,7 @@
 #include <chrono>
 #include <thread>
 
+#include "agent_log.hpp"
 #include "env/cheat_file.hpp"
 #include "env/config_ini.hpp"
 #include "env/forwarder.hpp"
@@ -3060,6 +3061,35 @@ void TestLogScroll() {
     CHECK(MoveLogScroll(0, maximum, -4) == 0);
 }
 
+void TestAgentLogText() {
+    using acnh_manager::agent_log::LooksComplete;
+    using acnh_manager::agent_log::SplitLines;
+
+    CHECK(!LooksComplete(""));
+    CHECK(!LooksComplete("BEGIN\nEN"));
+    CHECK(!LooksComplete("END"));
+    CHECK(!LooksComplete("END \n"));
+    CHECK(LooksComplete("END\n"));
+    CHECK(LooksComplete("value=1\r\nEND\r\n"));
+
+    const auto lines = SplitLines("first\r\nsecond\nthird");
+    CHECK(lines.size() == 3);
+    CHECK(lines[0] == "first");
+    CHECK(lines[1] == "second");
+    CHECK(lines[2] == "third");
+
+    /* A final newline terminates the last line; it is not an extra empty row. */
+    const auto with_newline = SplitLines("value=1\nEND\n");
+    CHECK(with_newline.size() == 2);
+    CHECK(with_newline[1] == "END");
+    CHECK(SplitLines("").empty());
+
+    /* Unknown future fields stay verbatim instead of being interpreted here. */
+    const auto future = SplitLines("future field=kept as text\n");
+    CHECK(future.size() == 1);
+    CHECK(future[0] == "future field=kept as text");
+}
+
 /* The tables inside one compressed content of an NSZ / XCZ (install/ncz.hpp).  The shape and the
    arithmetic come from the reference implementation's NCZ reader and from a real package: 110
    sections, contiguous, covering 0x4000..the end of the NCA, every one of them AES-CTR -- so the
@@ -3856,6 +3886,7 @@ int main() {
     TestHomeState();
     TestUpdateCompletionDecision();
     TestLogScroll();
+    TestAgentLogText();
     TestSettings();
     TestFooterVersion();
     TestTitleNames();
