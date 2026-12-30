@@ -11,7 +11,7 @@ Switch 构建纪律)与跨仓库命名规则见工作区根 `AGENTS.md`;产品�
   (`README.md`、商店条目)必须写明这一点。
 - 命名:`acnh-` 家族前缀(`nh` = Nintendo Homebrew),显示名 `ACNH-Manager`。
 - 写入 SD 的位置是对外契约,单一来源是 `docs/architecture.md` 第 2 节(改路径前先改那份文档,再改代码与商店 manifest)。
-- 不修改游戏存档、不管理 cheat 文件(只检测并提示)、不自动部署、不自动上架。
+- 存档操作只在 ACNH 完全关闭后通过官方 Device Save 文件系统执行；运行期修改仍属于 Game Agent。Manager 负责整份存档导入、可选的前置备份和恢复点，不管理 cheat 文件、不自动部署、不自动上架。
 
 ## 构建
 
@@ -279,6 +279,7 @@ Docker socket 受沙盒限制,需 escalation;构建成功不等于授权部署,�
 | `README.md` | 项目概览与当前支持范围 |
 | `docs/architecture.md` | 架构、版本识别与门控、SD 布局、环境检查(改行为前必读) |
 | `docs/game_installer_design.md` | 通用游戏安装器(2.0.0)设计:支持 NSP/NSZ/XCI/XCZ(不做 MSP)、三种来源(SD 文件 / HTTP 下载 / HTTP 上传)、安装选项与校验策略、HTTP 服务端实现(picohttpparser + 自写薄层,含端口策略)、界面文案、真机测试矩阵(动这项功能前必读) |
+| `docs/save-import.md` | 游戏关闭后的整份 Device Save 导入、可选前置备份、独立恢复点、Agent 文件隔离与临时 Manager RPC(改存档操作或小程序上传前必读) |
 | `docs/home_menu_and_startup_check_design.md` | 启动自检页(程序位置自愈)与「安装桌面快捷方式」(2.0.0;安装/启动/删除已验收,进程冲突保护已实现并有真机记录) |
 | `docs/tools-guide.md` | 本仓库工具的用法与登记 |
 | `docs/release-process.md` | 发布流程:导入门控、双 Manifest、API/Gitee 发布顺序、商店打包与上架(发布前必读) |

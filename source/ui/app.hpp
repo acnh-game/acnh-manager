@@ -7,8 +7,10 @@
 #include <switch.h>
 
 #include <cstddef>
+#include <atomic>
 #include <functional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "env/detect.hpp"
@@ -23,6 +25,9 @@
 #include "net/update_task.hpp"
 #include "net/http_server.hpp"
 #include "payload/embedded.hpp"
+#include "save/manager.hpp"
+#include "save/rpc_server.hpp"
+#include "save/staged_upload.hpp"
 #include "ui/guide_qr.hpp"
 #include "ui/action.hpp"
 #include "ui/font.hpp"
@@ -88,6 +93,7 @@ private:
         Result,
         GameInstall,
         StartupCheck,
+        SaveImport,
     };
 
     void Collect();
@@ -596,6 +602,7 @@ private:
     int m_focus{-1};
     bool m_home_focus_needs_default{true};
     bool m_should_exit{false};
+    bool m_time_service{false};
 
     HomeKind m_home_kind{HomeKind::NeedsInstall};
     bool m_last_failed{false};
@@ -629,6 +636,39 @@ private:
     bool m_allow_dev_manifest{false};
     std::string m_payload_dir{"/switch/ACNH-Manager/payload"};
     std::string m_dev_manifest_path{"/switch/ACNH-Manager/dev-manifest.json"};
+    enum class SaveScreen { List, Confirm, FinalConfirm, Working, DeleteConfirm, Result };
+    void OpenSaveImport();
+    void StopSaveServices();
+    void RefreshSaveArchives();
+    void RunSelectedSaveImport();
+    void PollSaveImportWorker();
+    void RenderSaveImport(Surface surface);
+    SaveScreen m_save_screen{SaveScreen::List};
+    std::vector<save::RestorePoint> m_save_archives{};
+    std::size_t m_save_selected{0};
+    bool m_save_backup_enabled{true};
+    std::string m_save_message{};
+    bool m_save_result_ok{false};
+    bool m_save_result_delete{false};
+    bool m_save_work_pending{false};
+    bool m_save_work_started{false};
+    std::atomic<bool> m_save_work_done{false};
+    save::OperationResult m_save_work_result{};
+    std::string m_save_work_archive{};
+    bool m_save_work_backup{false};
+    std::thread m_save_worker{};
+    bool m_save_game_running{false};
+    std::string m_save_warning{};
+    std::string m_http_import_name{};
+    std::string m_http_import_original_name{};
+    std::string m_http_import_received_at{};
+    std::int64_t m_http_import_received_unix{0};
+    std::uint64_t m_http_import_offset{0};
+    std::uint64_t m_http_import_size{0};
+    save::StagedUpload m_http_import_upload{};
+    save::RpcServer m_save_rpc{};
+    std::uint64_t m_save_rpc_seen{0};
+    unsigned m_save_refresh_frames{0};
 
     /* What the running install/uninstall is working on (the engine reports it per file). */
     bool m_progress_uninstall{false};

@@ -3,7 +3,8 @@
 ## 1. 职责
 
 ACNH-Manager 是 `acnh-agent` 的安装器:识别控制台上游戏的实际构建,把对应 payload 写入 SD 卡,
-并给出安装状态、失败原因与卸载回滚。它不修改存档,也不参与游戏运行期的任何行为。
+并给出安装状态、失败原因与卸载回滚。它还为游戏关闭后的存档导入提供官方 Device Save 入口、
+可选的前置备份和恢复点管理;不参与游戏运行期的任何行为。
 
 ## 2. SD 布局(对外契约)
 
@@ -12,6 +13,8 @@ ACNH-Manager 是 `acnh-agent` 的安装器:识别控制台上游戏的实际构�
 | `/switch/ACNH-Manager/acnh-manager.nro` | 应用本体 |
 | `/switch/ACNH-Manager/state.json` | 安装记录:agent 版本、写入的文件与 sha256、时间 |
 | `/switch/ACNH-Manager/settings.json` | 用户设置(界面语言、安装目标存储 `sd` / `nand`) |
+| `/switch/ACNH-Manager/save-backups/*.zip` | 每次由用户选择创建的完整存档恢复点；UTC 时间加随机后缀，不含 Agent 自有文件 |
+| `/switch/ACNH-Manager/save-imports/*.zip` | 已通过结构、大小与 CRC 校验的待导入存档；浏览器和小程序先写 `.part`，完成后原子改名 |
 | `/switch/ACNH-Manager/log.txt` | 本次运行的日志(含失败原因)。每次启动截断重建;文件本身没有时长或大小上限,日志页只读取末尾 512 KiB。**开发构建一律写;发布构建只在卡上有下面那个开关文件时才写** —— 每行日志是一次"开→写→flush→关",一次启动约 2.2 s,发布件默认不为没人看的日志付这笔钱(`source/log.hpp` 的 `LogWanted`) |
 | `/switch/ACNH-Manager/log-history.log` | 跨多次启动追加的历史日志。目前没有轮转、时长或大小上限 |
 | `/switch/ACNH-Manager/log-on` | 日志开关(空文件即可,内容不看):决定发布构建的启动初态；日志页按 `Y` 创建并立即开启，按 `X` 删除并立即关闭 |

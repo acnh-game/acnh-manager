@@ -49,6 +49,11 @@
 #include "net/update_policy.hpp"
 #include "net/update.hpp"
 #include "net/ed25519.hpp"
+#include "net/save_upload_page.hpp"
+#include "save/archive_rules.hpp"
+#include "save/archive_metadata.hpp"
+#include "save/cbor.hpp"
+#include "save/zip_reader.hpp"
 #include "util/json.hpp"
 #include "util/size_text.hpp"
 #include "util/qr_code.hpp"
@@ -220,6 +225,152 @@ void Check(bool condition, const char *expr, const char *file, int line) {
 }
 
 #define CHECK(expr) Check((expr), #expr, __FILE__, __LINE__)
+
+void TestSaveArchiveRules() {
+    using acnh_manager::save::IsAgentFile;
+    using acnh_manager::save::IsArchiveManifest;
+    using acnh_manager::save::NormalizeArchivePath;
+    CHECK(IsAgentFile("agent.dat"));
+    CHECK(IsAgentFile("AGENT.LOG"));
+    CHECK(IsAgentFile("agent.tmp"));
+    CHECK(IsAgentFile("agent.bak"));
+    CHECK(!IsAgentFile("Villager0/agent.dat"));
+    CHECK(!IsAgentFile("agent.data"));
+
+    CHECK(IsArchiveManifest("manifest.json"));
+    CHECK(IsArchiveManifest("manifest.12.json"));
+    CHECK(!IsArchiveManifest("Villager0/manifest.json"));
+    CHECK(!IsArchiveManifest("manifest.tmp.json"));
+
+    std::string path;
+    CHECK(NormalizeArchivePath("Villager0/personal.dat", false, &path));
+    CHECK(path == "Villager0/personal.dat");
+    CHECK(NormalizeArchivePath("Villager0/", true, &path));
+    CHECK(path == "Villager0");
+    CHECK(!NormalizeArchivePath("../main.dat", false, &path));
+    CHECK(!NormalizeArchivePath("/main.dat", false, &path));
+    CHECK(!NormalizeArchivePath("Villager0\\personal.dat", false, &path));
+    CHECK(!NormalizeArchivePath("Villager0//personal.dat", false, &path));
+    CHECK(!NormalizeArchivePath("Villager0/file. ", false, &path));
+}
+
+void TestSaveCbor() {
+    using acnh_manager::save::Cbor;
+    const Cbor value = Cbor::Map({
+        {"text", Cbor::Text("hello")},
+        {"bytes", Cbor::Bytes(std::string("\0\x01\xff", 3))},
+        {"items", Cbor::Array({Cbor::Uint(1), Cbor::Bool(true), Cbor{}})},
+    });
+    const std::string encoded = acnh_manager::save::EncodeCbor(value);
+    Cbor decoded;
+    std::string error;
+    CHECK(acnh_manager::save::DecodeCbor(
+        reinterpret_cast<const unsigned char *>(encoded.data()),
+        encoded.size(), &decoded, &error));
+    CHECK(decoded.Find("text") != nullptr);
+    CHECK(decoded.Find("text")->bytes == "hello");
+    CHECK(decoded.Find("bytes")->bytes.size() == 3);
+    CHECK(decoded.Find("items")->array.size() == 3);
+    CHECK(decoded.Find("items")->array[1].boolean);
+    CHECK(acnh_manager::save::EncodeCbor(decoded) == encoded);
+}
+
+void TestSaveZipReader() {
+    using acnh_manager::save::RandomReader;
+    using acnh_manager::save::ZipReader;
+    std::vector<unsigned char> bytes;
+    const auto u16 = [&](std::uint16_t value) {
+        bytes.push_back(static_cast<unsigned char>(value));
+        bytes.push_back(static_cast<unsigned char>(value >> 8));
+    };
+    const auto u32 = [&](std::uint32_t value) {
+        for (unsigned shift = 0; shift < 32; shift += 8) {
+            bytes.push_back(static_cast<unsigned char>(value >> shift));
+        }
+    };
+    const char name[] = "a.txt";
+    const char content[] = "abc";
+    const std::uint32_t crc = 0x352441c2u; /* CRC32("abc") */
+    u32(0x04034b50u); u16(20); u16(0); u16(0); u16(0); u16(0);
+    u32(crc); u32(3); u32(3); u16(5); u16(0);
+    bytes.insert(bytes.end(), name, name + 5);
+    bytes.insert(bytes.end(), content, content + 3);
+    const std::uint32_t central_offset = static_cast<std::uint32_t>(bytes.size());
+    u32(0x02014b50u); u16(20); u16(20); u16(0); u16(0); u16(0); u16(0);
+    u32(crc); u32(3); u32(3); u16(5); u16(0); u16(0); u16(0); u16(0); u32(0);
+    u32(0);
+    bytes.insert(bytes.end(), name, name + 5);
+    const std::uint32_t central_size = static_cast<std::uint32_t>(bytes.size()) - central_offset;
+    u32(0x06054b50u); u16(0); u16(0); u16(1); u16(1);
+    u32(central_size); u32(central_offset); u16(0);
+
+    class Memory final : public RandomReader {
+    public:
+        explicit Memory(std::vector<unsigned char> value) : data(std::move(value)) {}
+        std::uint64_t Size() const override { return data.size(); }
+        bool ReadAt(std::uint64_t offset, void *out, std::size_t size) override {
+            if (offset > data.size() || size > data.size() - offset) return false;
+            std::memcpy(out, data.data() + offset, size);
+            return true;
+        }
+        std::vector<unsigned char> data;
+    } source(bytes);
+    ZipReader zip;
+    std::string error;
+    CHECK(zip.Open(&source, &error));
+    std::string read;
+    CHECK(zip.ReadAll(
+        [](const acnh_manager::save::ZipEntry &) { return true; },
+        [&](const void *data, std::size_t size) {
+            read.append(static_cast<const char *>(data), size);
+            return true;
+        },
+        &error));
+    CHECK(read == "abc");
+    CHECK(error.empty());
+}
+
+void TestSaveArchiveMetadata() {
+    std::int64_t received = 0;
+    CHECK(acnh_manager::util::ParseUtcTimestamp("2026-12-30T06:21:04Z", &received));
+    const std::string name =
+        acnh_manager::save::FormatIncomingArchiveName("browser", received, 0x1a2b3c4du);
+    CHECK(name == "browser-20261230-062104Z-1a2b3c4d.zip");
+
+    const std::string display =
+        acnh_manager::save::SanitizeArchiveDisplayName("C:\\fakepath\\无忧岛存档.zip");
+    CHECK(display == "无忧岛存档.zip");
+    const std::string metadata = acnh_manager::save::IncomingArchiveComment(
+        "无忧岛 \"存档\".zip", "2026-12-30T06:21:04Z", received, "browser");
+    CHECK(metadata ==
+          "{\"schemaVersion\":1,\"originalName\":\"无忧岛 \\\"存档\\\".zip\","
+          "\"receivedAt\":\"2026-12-30T06:21:04Z\",\"receivedAtUnix\":1798611664,"
+          "\"source\":\"browser\"}");
+    CHECK(acnh_manager::save::IncomingArchiveComment("", "2026-12-30T06:21:04Z",
+                                                     received, "browser").empty());
+}
+
+void TestSaveUploadPage() {
+    acnh_manager::net::SaveUploadPageLabels labels{};
+    labels.title = "title";
+    labels.hint = "hint";
+    labels.choose_title = "choose";
+    labels.choose_hint = "hint";
+    labels.selected = "selected";
+    labels.choose_file = "choose file";
+    labels.upload = "upload";
+    labels.uploading = "uploading";
+    labels.complete = "complete";
+    labels.complete_hint = "complete hint";
+    labels.error = "error";
+    const std::string page = acnh_manager::net::BuildSaveUploadPage(labels);
+    /* The internal archive name is ASCII, so the browser has to report the selected display
+       filename separately. A regression here makes Manager fall back to `browser-...zip`. */
+    CHECK(page.find("function hexName(name)") != std::string::npos);
+    CHECK(page.find("const nameHex=hexName(f.name)") != std::string::npos);
+    CHECK(page.find("?offset=\"+o+(o===0?\"&name=\"+nameHex:\"\")") != std::string::npos);
+    CHECK(page.find("f.slice(o,o+49152)") != std::string::npos);
+}
 
 /* A checked-in file out of the repository, as bytes.  The tests run from `tests/`, so the path is
    relative to that; a missing file is a failure of the test's own setup (the file is in the repo,
@@ -1888,8 +2039,8 @@ void TestStrings() {
     /* The table size has to match the enum one-to-one, or a new string is easy to half-add. */
     /* The last enumerator doubles as the sentinel: adding a string without touching this
        line fails to build, which is exactly the reminder we want. */
-    CHECK(StringCount() == static_cast<unsigned>(StringId::ValueInstalled) + 1u);
-    for (unsigned i = 0; i <= static_cast<unsigned>(StringId::ValueInstalled); ++i) {
+    CHECK(StringCount() == static_cast<unsigned>(StringId::SaveStateUnknown) + 1u);
+    for (unsigned i = 0; i <= static_cast<unsigned>(StringId::SaveStateUnknown); ++i) {
         const auto id = static_cast<StringId>(i);
         CHECK(Text(id, Language::ZhHans) != nullptr);
         CHECK(Text(id, Language::English) != nullptr);
@@ -1931,10 +2082,17 @@ void TestUpdateEndpoints() {
 
 void TestTimeFormat() {
     using acnh_manager::util::FormatUnixTimeUtc;
+    using acnh_manager::util::ParseUtcTimestamp;
     CHECK(FormatUnixTimeUtc(0) == "1970-01-01T00:00:00Z");
     CHECK(FormatUnixTimeUtc(951782400) == "2000-02-29T00:00:00Z"); /* leap day */
     CHECK(FormatUnixTimeUtc(1758000000) == "2025-09-16T05:20:00Z");
     CHECK(FormatUnixTimeUtc(1757999999) == "2025-09-16T05:19:59Z");
+    std::int64_t parsed = 0;
+    CHECK(ParseUtcTimestamp("1970-01-01T00:00:00Z", &parsed));
+    CHECK(parsed == 0);
+    CHECK(ParseUtcTimestamp("2026-12-30T04:24:10Z", &parsed));
+    CHECK(FormatUnixTimeUtc(parsed) == "2026-12-30T04:24:10Z");
+    CHECK(!ParseUtcTimestamp("2026-12-30 04:24:10", &parsed));
 }
 
 /* Line breaking: the console showed "Note: hol" / "ding R" before this existed, so pin the
@@ -2089,8 +2247,8 @@ void TestHeaderTabs() {
     using acnh_manager::ui::kHeaderTabTop;
     using acnh_manager::ui::LayoutHeaderTabs;
 
-    /* The three header entries: "+ guide" / "L status" / "R details", measured on hardware. */
-    const int label_width[kHeaderTabCount] = {70, 110, 120};
+    /* Five header entries: "+ installer" / "L status" / "details" / "saves" / "guide R". */
+    const int label_width[kHeaderTabCount] = {70, 110, 120, 90, 100};
     const auto layout = LayoutHeaderTabs(1280, label_width);
 
     /* Every entry is hit-testable in the middle of the group it draws. */
@@ -2114,7 +2272,7 @@ void TestHeaderTabs() {
     CHECK(layout.hit[kHeaderTabCount - 1].x + layout.hit[kHeaderTabCount - 1].w <= 1280);
 
     /* Wider labels push the group to the left instead of running off the screen. */
-    const int wide[kHeaderTabCount] = {200, 200, 200};
+    const int wide[kHeaderTabCount] = {200, 200, 200, 200, 200};
     const auto wide_layout = LayoutHeaderTabs(1280, wide);
     CHECK(wide_layout.badge_x[0] < layout.badge_x[0]);
     CHECK(wide_layout.hit[kHeaderTabCount - 1].x + wide_layout.hit[kHeaderTabCount - 1].w <= 1280);
@@ -2125,12 +2283,13 @@ void TestHeaderTabs() {
        one whose badge is outside its label -- stays hit-testable across what it draws. */
     const acnh_manager::ui::TabBadge arrangement[kHeaderTabCount] = {
         acnh_manager::ui::TabBadge::Before, acnh_manager::ui::TabBadge::Before,
-        acnh_manager::ui::TabBadge::None, acnh_manager::ui::TabBadge::After};
+        acnh_manager::ui::TabBadge::None, acnh_manager::ui::TabBadge::None,
+        acnh_manager::ui::TabBadge::After};
     const auto ring_layout = LayoutHeaderTabs(1280, label_width, arrangement);
     CHECK(ring_layout.badge_x[2] == ring_layout.label_x[2]);
-    CHECK(ring_layout.label_x[2] == layout.label_x[2]);
-    CHECK(ring_layout.badge_x[3] ==
-          ring_layout.label_x[3] + label_width[3] + kHeaderTabBadgeGap);
+    CHECK(ring_layout.badge_x[3] == ring_layout.label_x[3]);
+    CHECK(ring_layout.badge_x[4] ==
+          ring_layout.label_x[4] + label_width[4] + kHeaderTabBadgeGap);
     CHECK(ring_layout.label_x[0] > layout.label_x[0]); /* the strip closes up to its right end */
     std::vector<acnh_manager::ui::Action> ring_tabs;
     for (int i = 0; i < kHeaderTabCount; ++i) {
@@ -2138,7 +2297,7 @@ void TestHeaderTabs() {
     }
     CHECK(HitTest(ring_tabs, ring_layout.label_x[2] + label_width[2] / 2, 56) == 3);
     /* The closing Ⓡ is inside its own entry's target, not outside it. */
-    CHECK(HitTest(ring_tabs, ring_layout.badge_x[3] + kHeaderTabBadge / 2, kHeaderTabTop + 20) == 4);
+    CHECK(HitTest(ring_tabs, ring_layout.badge_x[4] + kHeaderTabBadge / 2, kHeaderTabTop + 20) == 5);
     for (int i = 0; i + 1 < kHeaderTabCount; ++i) {
         CHECK(ring_layout.hit[i].x + ring_layout.hit[i].w <= ring_layout.hit[i + 1].x);
     }
@@ -2812,16 +2971,18 @@ void TestPeerRing() {
     using acnh_manager::ui::CyclePeerTab;
     using acnh_manager::ui::kPeerTabCount;
 
-    CHECK(kPeerTabCount == 3);
+    CHECK(kPeerTabCount == 4);
     CHECK(CyclePeerTab(0, +1) == 1);
     CHECK(CyclePeerTab(1, +1) == 2);
-    CHECK(CyclePeerTab(2, +1) == 0); /* forward wraps */
-    CHECK(CyclePeerTab(0, -1) == 2); /* backward wraps */
+    CHECK(CyclePeerTab(2, +1) == 3);
+    CHECK(CyclePeerTab(3, +1) == 0); /* forward wraps */
+    CHECK(CyclePeerTab(0, -1) == 3); /* backward wraps */
     CHECK(CyclePeerTab(1, -1) == 0);
     CHECK(CyclePeerTab(2, -1) == 1);
+    CHECK(CyclePeerTab(3, -1) == 2);
     /* Outside the ring: L and R both land on a real page instead of nowhere. */
     CHECK(CyclePeerTab(-1, +1) == 1);
-    CHECK(CyclePeerTab(-1, -1) == 2);
+    CHECK(CyclePeerTab(-1, -1) == 3);
 }
 
 /* The file picker's size text: the same binary units the confirm screen uses, so the two screens
@@ -3840,6 +4001,11 @@ void TestBuildMetaRecordBlob() {
 }
 
 int main() {
+    TestSaveArchiveRules();
+    TestSaveArchiveMetadata();
+    TestSaveUploadPage();
+    TestSaveCbor();
+    TestSaveZipReader();
     TestContainer();
     TestQrCode();
     TestNcaAndCnmt();

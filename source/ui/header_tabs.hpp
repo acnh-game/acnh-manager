@@ -1,7 +1,7 @@
 #pragma once
 
 /* Header tab geometry, in the order it is drawn: "+ game install", "Ⓛ status", "details",
-   "guide Ⓡ" -- the installer first, then the ring of pages L / R move between, with the two
+   "save management", "guide Ⓡ" -- the installer first, then the ring of pages L / R move between, with the two
    shoulder keys bracketing that group.
 
    The pill and its touch target have to come from the same numbers.  The first version of this
@@ -29,20 +29,19 @@ constexpr int kHeaderTabSpacing = 16;   /* between entries */
 constexpr int kHeaderTabPadX = 8;       /* touch slop around the drawn group */
 constexpr int kHeaderTabPadY = 8;
 constexpr int kHeaderTabTop = 32;       /* top of the badge */
-/* Four entries, laid out from the right edge: the game installer ("+"), the guide ("-"), the
-   details page and the status page.  The two page tabs keep their place no matter how wide the
-   other labels are, and the installer page is the one page that hides them all (it is modal and
-   shows the storage bars in their place -- see app.cpp). */
-constexpr int kHeaderTabCount = 4;
+/* Five entries, laid out from the right edge: the game installer ("+"), status, details,
+   save management and the guide ("-").  The page tabs keep their place no matter how wide the
+   other labels are, and the installer page is the one page that hides them all. */
+constexpr int kHeaderTabCount = 5;
 
 /* The tabs are two kinds of thing, and that is what the keys follow now.
 
-   `status`, `details` and `guide` are the pages the player *reads*: L and R move between them in
+   `status`, `details`, `save` and `guide` are the pages the player *reads*: L and R move between them in
    the order they are drawn, wrapping at both ends, so a new page of that kind costs no new key
    and the thumbs never leave the shoulder buttons.  The game installer is a *mode* -- + opens it
    deliberately, it is exclusive, B is the only way out -- so it keeps its own key and stays out
    of the ring.  - still opens the guide directly (a shortcut, kept for muscle memory). */
-constexpr int kPeerTabCount = 3;
+constexpr int kPeerTabCount = 4;
 
 /* One step through the ring.  `current` is the peer index of the page being left, or -1 when the
    page is not one of them (the installer, the agent install flow); those enter at the status
@@ -69,7 +68,8 @@ enum class TabBadge {
 
 /* What a caller that says nothing about badges gets: one in front of every label. */
 inline constexpr TabBadge kHeaderTabBadgeBefore[kHeaderTabCount] = {
-    TabBadge::Before, TabBadge::Before, TabBadge::Before, TabBadge::Before};
+    TabBadge::Before, TabBadge::Before, TabBadge::Before, TabBadge::Before,
+    TabBadge::Before};
 
 struct HeaderTabLayout {
     int badge_x[kHeaderTabCount];  /* left edge of the Ⓐ / Ⓛ / Ⓡ circle */

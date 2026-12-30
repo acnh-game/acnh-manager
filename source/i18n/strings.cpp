@@ -193,6 +193,7 @@ constexpr Entry kStrings[] = {
     {"%d 个文件，已逐个校验", "%d files, each one verified"},  /* ValueInstallRecord */
     {"没有安装记录", "no install record"},  /* ValueNoInstallRecord */
     {"详情", "Details"},  /* TabDetails */
+    {"存档", "Saves"},  /* TabSave */
     {"退出", "Exit"},  /* LabelExit */
     {"返回", "Back"},  /* LabelBack */
     {"相册(小程序)模式", "Album (applet) mode"},  /* AppletModeLibrary */
@@ -389,6 +390,41 @@ constexpr Entry kStrings[] = {
     {"标准", "standard"},  /* ValueStandard */
     {"非标准", "non-standard"},  /* ValueNonstandard */
     {"已安装", "Installed"},  /* ValueInstalled */
+    {"存档管理", "Save management"},  /* SaveManagerTitle */
+    {"选择存档包并上传到 ACNH-Manager", "Choose a save package to upload to ACNH-Manager"},  /* SaveManagerHint */
+    {"自动存档包", "Automatic save package"},  /* SaveRestorePoint */
+    {"恢复前备份当前游戏存档", "Back up the current game save before restoring"},  /* SaveBackupOption */
+    {"继续", "Continue"},  /* SaveContinue */
+    {"确认替换整座岛", "Replace the whole island?"},  /* SaveFinalTitle */
+    {"将替换本机整座岛和所有居民。", "This replaces the island and every resident on this console."},  /* SaveFinalBody */
+    {"本次不会自动备份当前游戏存档。", "The current game save will not be backed up this time."},  /* SaveNoBackup */
+    {"恢复前会先自动备份当前小岛。", "The current island will be backed up automatically before restoring."},  /* SaveBackupWill */
+    {"正在恢复存档…", "Restoring save…"},  /* SaveWorking */
+    {"正在处理存档包，请不要关闭主机。", "Working on the save package. Do not turn off the console."},  /* SaveWorkingNote */
+    {"选择存档包", "Choose a save package"},  /* SaveWebSelectTitle */
+    {"选择由 Game Agent 导出的存档包", "Choose a save package exported by Game Agent"},  /* SaveWebSelectHint */
+    {"已选择", "Selected"},  /* SaveWebSelected */
+    {"重新选择存档包", "Choose another save package"},  /* SaveWebChooseFile */
+    {"开始上传", "Upload now"},  /* SaveWebUpload */
+    {"正在上传存档包", "Uploading save package"},  /* SaveWebUploading */
+    {"存档包已送达", "Save package delivered"},  /* SaveWebComplete */
+    {"请回到 Switch，在 ACNH-Manager 中确认恢复", "Return to the Switch and confirm the restore in ACNH-Manager"},  /* SaveWebCompleteHint */
+    {"上传未完成", "Upload did not complete"},  /* SaveWebError */
+    {"开始恢复", "Restore now"},  /* SaveStart */
+    {"删除存档包？", "Delete save package?"},  /* SaveDeleteTitle */
+    {"只会删除 ACNH-Manager 中的存档包，不会改动主机上的游戏存档。", "This removes only the save package stored in ACNH-Manager. The game save on the console is not changed."},  /* SaveDeleteBody */
+    {"删除", "Delete"},  /* SaveDelete */
+    {"存档恢复已完成", "Save restore completed"},  /* SaveSuccess */
+    {"请退出 ACNH-Manager，再重新启动游戏检查恢复结果。", "Exit ACNH-Manager, then start the game again to check the restored save."},  /* SaveRestart */
+    {"恢复未完成", "Save restore did not complete"},  /* SaveFailed */
+    {"没有可用的存档包。请把存档包放到 /switch/ACNH-Manager/save-imports", "No save packages are available. Put a save package in /switch/ACNH-Manager/save-imports."},  /* SaveNone */
+    {"上下选择，A 继续，Y 删除存档包，B 返回", "Up/down: select  A: continue  Y: delete save package  B: back"},  /* SaveListHelp */
+    {"游戏正在运行。请完全关闭游戏，再重新进入存档管理。", "Animal Crossing is running. Fully close it, then reopen Save management."},  /* SaveGameRunning */
+    {"请选择存档包", "Choose a save package"},  /* SaveChoosePackage */
+    {"存档包已删除", "Save package deleted"},  /* SaveDeleteSuccess */
+    {"删除存档包失败", "Could not delete save package"},  /* SaveDeleteFailed */
+    {"等待手机发送存档…", "Waiting for a save from your phone…"},  /* SaveWaitingForPhone */
+    {"无法确认游戏是否已关闭。请关闭游戏，重启主机后再试。", "Could not confirm the game is closed. Close it, restart the console, then try again."},  /* SaveStateUnknown */
 };
 
 constexpr std::size_t kCount = sizeof(kStrings) / sizeof(kStrings[0]);

@@ -3,9 +3,11 @@
 #include <cmath>
 #include <cctype>
 #include <cstdio>
+#include <ctime>
 #include <algorithm>
 #include <initializer_list>
 #include <string>
+#include <string_view>
 #include <unistd.h> /* close(): a handed-over connection nobody will read */
 
 #include "manifest/manifest.hpp"
@@ -21,11 +23,14 @@
 #include "ui/icon_image.hpp"
 #include "ui/storage_bars.hpp"
 #include "net/http_page.hpp"
+#include "net/save_upload_page.hpp"
 #include "payload/embedded.hpp"
 #include "log.hpp"
 #include "agent_log.hpp"
 #include "net/update_policy.hpp"
+#include "save/archive_metadata.hpp"
 #include "version.hpp"
+#include "util/time.hpp"
 #include "util/fs_path.hpp"
 #include "util/json.hpp"
 #include "util/sha256.hpp"
@@ -79,6 +84,27 @@ bool DevFlagPresent(FsFileSystem &sd, const char *path) {
 }
 
 #endif
+
+/* Browser uploads send the UTF-8 filename as hex so the query string stays ASCII even when the
+   archive was renamed in Chinese. */
+std::string DecodeHexText(std::string_view text) {
+    if (text.empty() || text.size() % 2 != 0 || text.size() > 1024) return {};
+    std::string out;
+    out.reserve(text.size() / 2);
+    const auto digit = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    for (std::size_t i = 0; i < text.size(); i += 2) {
+        const int high = digit(text[i]);
+        const int low = digit(text[i + 1]);
+        if (high < 0 || low < 0) return {};
+        out.push_back(static_cast<char>((high << 4) | low));
+    }
+    return out;
+}
 
 /* Family palette (same origin as the icon): teal accent, cream background, sand highlights. */
 constexpr Color kBackground{0xF6, 0xF1, 0xE3, 0xFF};
@@ -334,18 +360,22 @@ constexpr int kActionLogDisable = 37;      /* Log page: disable runtime logging 
 constexpr int kActionUpdateExit = 38;      /* Update Center: exit applet to HOME */
 constexpr int kActionLogClear = 39;        /* Log page: truncate the current log file (-) */
 constexpr int kActionLogSource = 40;       /* Log page: switch Manager / Game Agent source (ZR) */
+constexpr int kActionSaveImport = 41;      /* Details: open offline save management (ZR) */
+constexpr int kActionSaveToggle = 42;      /* Save import: toggle the pre-import backup */
+constexpr int kActionSaveConfirm = 43;     /* Save import: advance or execute the confirmation */
+constexpr int kActionSaveDelete = 44;      /* Save import: delete the selected restore point */
 
 constexpr bool IsHomeFocusAction(int id) {
     return id == kActionPrimary || id == kActionCheckUpdate || id == kActionUninstall ||
            id == kActionForwarder;
 }
 
-/* Where each header entry's key badge sits (the layout needs the same answer for the drawn pill
-   and for the touch target -- see RenderHeader).  Same order as the tabs there: + installer,
-   Ⓛ status, details (no badge), and the ring's closing Ⓡ after the guide. */
+/* Where each header entry's key badge sits: + installer, Ⓛ status, details, saves and the
+   ring's closing Ⓡ after the guide. */
 constexpr acnh_manager::ui::TabBadge kHeaderTabBadgePos[acnh_manager::ui::kHeaderTabCount] = {
     acnh_manager::ui::TabBadge::Before, acnh_manager::ui::TabBadge::Before,
-    acnh_manager::ui::TabBadge::None,   acnh_manager::ui::TabBadge::After};
+    acnh_manager::ui::TabBadge::None,   acnh_manager::ui::TabBadge::None,
+    acnh_manager::ui::TabBadge::After};
 
 /* Player settings (language today).  Separate from state.json because uninstall deletes that. */
 constexpr const char *kSettingsPath = "/switch/ACNH-Manager/settings.json";
@@ -1689,6 +1719,12 @@ void App::HandleStick(const PadState &pad) {
         } else if (stick.y < -kDeadZone) {
             move = HomeMoveDirection::Down;
         }
+    } else if (m_page == Page::SaveImport && m_save_screen == SaveScreen::List) {
+        if (stick.y > kDeadZone) {
+            move = HomeMoveDirection::Up;
+        } else if (stick.y < -kDeadZone) {
+            move = HomeMoveDirection::Down;
+        }
     }
     if (move == HomeMoveDirection::None) {
         m_stick_next_tick = 0; /* centred: the next push steps immediately */
@@ -1713,6 +1749,13 @@ void App::HandleStick(const PadState &pad) {
         }
     } else if (m_page == Page::Log) {
         ScrollLog(move == HomeMoveDirection::Up ? +1 : -1);
+    } else if (m_page == Page::SaveImport && m_save_screen == SaveScreen::List) {
+        if (move == HomeMoveDirection::Up && m_save_selected > 0) {
+            --m_save_selected;
+        } else if (move == HomeMoveDirection::Down &&
+                   m_save_selected + 1 < m_save_archives.size()) {
+            ++m_save_selected;
+        }
     } else {
         return;
     }
@@ -1729,6 +1772,9 @@ void App::HandleKeys(u32 down) {
        leave it (the install is synchronous, so in practice nothing arrives here at all -- this
        guard is what keeps that true if the install ever moves to a worker). */
     if (m_page == Page::Progress) {
+        return;
+    }
+    if (m_page == Page::SaveImport && m_save_screen == SaveScreen::Working) {
         return;
     }
     if (m_page == Page::StartupCheck) {
@@ -1795,10 +1841,26 @@ void App::HandleKeys(u32 down) {
             m_should_exit = true;
             return;
         }
+        if (m_page == Page::SaveImport) {
+            if (m_save_screen == SaveScreen::FinalConfirm) {
+                m_save_screen = SaveScreen::Confirm;
+            } else if (m_save_screen != SaveScreen::List) {
+                OpenSaveImport();
+            } else {
+                StopSaveServices();
+                m_page = Page::Home;
+                m_focus = FirstEnabled(m_actions);
+            }
+            return;
+        }
         /* Leaving the guide or the installer goes back to whatever it was opened from;
            everywhere else B is "back to the status page". */
         if (m_page == Page::Guide) {
-            m_page = m_guide_return;
+            if (m_guide_return == Page::SaveImport) {
+                OpenSaveImport();
+            } else {
+                m_page = m_guide_return;
+            }
         } else if (m_page == Page::Log) {
             m_page = Page::Details;
         } else {
@@ -1811,6 +1873,9 @@ void App::HandleKeys(u32 down) {
         if ((down & HidNpadButton_Plus) != 0) {
             /* + is the game installer, from any page: it is modal, so B is the only way back and
                the page hides the header entries while it is up. */
+            if (m_page == Page::SaveImport) {
+                StopSaveServices();
+            }
             OpenGameInstall();
             return;
         }
@@ -1878,6 +1943,58 @@ void App::HandleKeys(u32 down) {
             } else if ((down & HidNpadButton_ZL) != 0) {
                 m_allow_dev_manifest = !m_allow_dev_manifest;
                 Collect();
+            }
+            break;
+        }
+        case Page::SaveImport: {
+            if ((down & HidNpadButton_B) != 0) {
+                if (m_save_screen == SaveScreen::List) {
+                    StopSaveServices();
+                    m_page = Page::Details;
+                } else if (m_save_screen == SaveScreen::FinalConfirm) {
+                    m_save_screen = SaveScreen::Confirm;
+                } else {
+                    OpenSaveImport();
+                }
+            } else if (m_save_screen == SaveScreen::List) {
+                if ((down & HidNpadButton_Up) != 0 && m_save_selected > 0) {
+                    --m_save_selected;
+                } else if ((down & HidNpadButton_Down) != 0 &&
+                           m_save_selected + 1 < m_save_archives.size()) {
+                    ++m_save_selected;
+                } else if ((down & HidNpadButton_A) != 0 &&
+                           m_save_selected < m_save_archives.size() &&
+                           !m_save_game_running) {
+                    StopSaveServices();
+                    m_save_backup_enabled = true;
+                    m_save_screen = SaveScreen::Confirm;
+                } else if ((down & HidNpadButton_Y) != 0 &&
+                           m_save_selected < m_save_archives.size()) {
+                    StopSaveServices();
+                    m_save_screen = SaveScreen::DeleteConfirm;
+                }
+            } else if (m_save_screen == SaveScreen::Confirm &&
+                       (down & HidNpadButton_X) != 0) {
+                m_save_backup_enabled = !m_save_backup_enabled;
+            } else if ((down & HidNpadButton_A) != 0 &&
+                       m_save_screen == SaveScreen::Confirm) {
+                m_save_screen = SaveScreen::FinalConfirm;
+            } else if ((down & HidNpadButton_A) != 0 &&
+                       m_save_screen == SaveScreen::FinalConfirm) {
+                    m_save_screen = SaveScreen::Working;
+                    m_save_work_pending = true;
+            } else if ((down & HidNpadButton_A) != 0 &&
+                       m_save_screen == SaveScreen::DeleteConfirm) {
+                std::string error;
+                const auto &archive = m_save_archives[m_save_selected];
+                m_save_result_delete = true;
+                m_save_result_ok = save::DeleteArchive(*m_sd, archive.name, &error);
+                m_save_message = m_save_result_ok ? "" : error;
+                RefreshSaveArchives();
+                m_save_screen = SaveScreen::Result;
+            } else if ((down & HidNpadButton_A) != 0 &&
+                       m_save_screen == SaveScreen::Result) {
+                OpenSaveImport();
             }
             break;
         }
@@ -2012,6 +2129,17 @@ void App::HandleTouch() {
    they mean.  Tapping "install now" on the confirmation page used to re-run the *home* page's
    meaning of the primary action, which silently did nothing. */
 void App::ActivateAction(int id) {
+    if (m_page == Page::SaveImport && id >= 1000) {
+        const std::size_t index = static_cast<std::size_t>(id - 1000);
+        if (m_save_screen == SaveScreen::List && index < m_save_archives.size()) {
+            if (m_save_game_running) return;
+            StopSaveServices();
+            m_save_selected = index;
+            m_save_backup_enabled = true;
+            m_save_screen = SaveScreen::Confirm;
+        }
+        return;
+    }
     if (m_page == Page::StartupCheck) {
         if (id == kActionStartupRepair && !m_startup_repaired) {
             RepairStartup();
@@ -2040,6 +2168,7 @@ void App::ActivateAction(int id) {
         case Page::Progress:
         case Page::Guide:
         case Page::GameInstall:
+        case Page::SaveImport:
             break;
         case Page::UpdateCenter:
             if (id == kActionUpdateAgent && !NewerAgentVersion().empty()) {
@@ -2194,6 +2323,42 @@ void App::ActivateAction(int id) {
         case kActionInstallUrl: StartDownload(); break;
         case kActionInstallRecheck: RefreshNetworkState(); break;
         case kActionInstallUpload: EnterInstallUpload(); break;
+        case kActionSaveImport:
+            if (m_page != Page::SaveImport) OpenSaveImport();
+            break;
+        case kActionSaveToggle:
+            if (m_page == Page::SaveImport && m_save_screen == SaveScreen::Confirm) {
+                m_save_backup_enabled = !m_save_backup_enabled;
+            }
+            break;
+        case kActionSaveConfirm:
+            if (m_page != Page::SaveImport) break;
+            if (m_save_screen == SaveScreen::List &&
+                m_save_selected < m_save_archives.size()) {
+                StopSaveServices();
+                m_save_backup_enabled = true;
+                m_save_screen = SaveScreen::Confirm;
+            } else if (m_save_screen == SaveScreen::Confirm) {
+                m_save_screen = SaveScreen::FinalConfirm;
+            } else if (m_save_screen == SaveScreen::FinalConfirm) {
+                m_save_screen = SaveScreen::Working;
+                m_save_work_pending = true;
+            } else if (m_save_screen == SaveScreen::Result) {
+                OpenSaveImport();
+            }
+            break;
+        case kActionSaveDelete:
+            if (m_page == Page::SaveImport &&
+                m_save_screen == SaveScreen::DeleteConfirm) {
+                std::string error;
+                const auto &archive = m_save_archives[m_save_selected];
+                m_save_result_delete = true;
+                m_save_result_ok = save::DeleteArchive(*m_sd, archive.name, &error);
+                m_save_message = m_save_result_ok ? "" : error;
+                RefreshSaveArchives();
+                m_save_screen = SaveScreen::Result;
+            }
+            break;
         case kActionUninstall:
             if (m_page == Page::Home && m_have_state) {
                 m_page = Page::Uninstall;
@@ -2206,12 +2371,14 @@ void App::ActivateAction(int id) {
            the action list, so the focus is re-seated on whatever the new page offers. */
         case kActionTabStatus:
             if (m_page != Page::Home) {
+                if (m_page == Page::SaveImport) StopSaveServices();
                 m_page = Page::Home;
                 m_focus = FirstEnabled(m_actions);
             }
             break;
         case kActionTabDetails:
             if (m_page != Page::Details) {
+                if (m_page == Page::SaveImport) StopSaveServices();
                 m_page = Page::Details;
                 m_focus = FirstEnabled(m_actions);
             }
@@ -2220,6 +2387,16 @@ void App::ActivateAction(int id) {
         case kActionFooterBack:
             if (m_page == Page::Home) {
                 m_should_exit = true;
+            } else if (m_page == Page::SaveImport) {
+                if (m_save_screen == SaveScreen::List) {
+                    StopSaveServices();
+                    m_page = Page::Home;
+                    m_focus = FirstEnabled(m_actions);
+                } else if (m_save_screen == SaveScreen::FinalConfirm) {
+                    m_save_screen = SaveScreen::Confirm;
+                } else {
+                    OpenSaveImport();
+                }
             } else if (m_page == Page::Log) {
                 m_page = Page::Details;
             } else {
@@ -2233,6 +2410,7 @@ void App::ActivateAction(int id) {
 }
 
 void App::Run() {
+    m_time_service = R_SUCCEEDED(timeInitialize());
     PadState pad;
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad);
@@ -2272,7 +2450,12 @@ void App::Run() {
         /* After the input, before the draw: a key or a tap is what changes the screen, and the
            screen that just appeared has to be served before its own first frame is drawn. */
         SyncInstallerServer();
+        PollSaveImportWorker();
         Render();
+        if (m_page == Page::SaveImport && m_save_screen == SaveScreen::Working &&
+            m_save_work_pending) {
+            RunSelectedSaveImport();
+        }
         /* The environment block of log.txt goes out after the second frame, not before the first:
            writing it costs about 2.2 s (one open/write/flush/close per line, two sinks), so doing
            it earlier was most of the black screen -- and by waiting one more frame the player also
@@ -2285,6 +2468,11 @@ void App::Run() {
                 install::dev::LogStartup(*m_log, "environment report written");
             }
         }
+    }
+    if (m_save_worker.joinable()) m_save_worker.join();
+    if (m_time_service) {
+        timeExit();
+        m_time_service = false;
     }
 }
 
@@ -2367,6 +2555,7 @@ void App::Render() {
         case Page::Progress: RenderProgress(surface); break;
         case Page::Guide: RenderGuide(surface); break;
         case Page::Result: RenderResult(surface); break;
+        case Page::SaveImport: RenderSaveImport(surface); break;
     }
     /* Every page shows the same chrome (header tabs, footer hint), added after the page's own
        controls so the entry focus stays on the page's primary action. */
@@ -2485,6 +2674,7 @@ void App::RenderHeader(Surface surface) {
     const Tab tabs[kHeaderTabCount] = {{"+", i18n::StringId::TabInstall, kActionGameInstall},
                                        {"L", i18n::StringId::TabStatus, kActionTabStatus},
                                        {"", i18n::StringId::TabDetails, kActionTabDetails},
+                                       {"", i18n::StringId::TabSave, kActionSaveImport},
                                        {"R", i18n::StringId::TabGuide, kActionGuide}};
     int label_width[kHeaderTabCount] = {};
     for (int i = 0; i < kHeaderTabCount; ++i) {
@@ -2504,10 +2694,13 @@ void App::RenderHeader(Surface surface) {
             case kActionGameInstall: active = m_page == Page::GameInstall; break;
             case kActionTabStatus:
                 active = m_page != Page::Details && m_page != Page::Log &&
-                         m_page != Page::Guide;
+                         m_page != Page::Guide && m_page != Page::SaveImport;
                 break;
             case kActionTabDetails:
                 active = m_page == Page::Details || m_page == Page::Log;
+                break;
+            case kActionSaveImport:
+                active = m_page == Page::SaveImport;
                 break;
             default: break;
         }
@@ -2608,9 +2801,10 @@ void App::AddChromeActions(int surface_width, int surface_height) {
        drawn pill and its touch target have to come from one place, and this is the other half. */
     const i18n::StringId header_labels[kHeaderTabCount] = {
         i18n::StringId::TabInstall, i18n::StringId::TabStatus, i18n::StringId::TabDetails,
-        i18n::StringId::TabGuide};
+        i18n::StringId::TabSave, i18n::StringId::TabGuide};
     const int header_actions[kHeaderTabCount] = {kActionGameInstall, kActionTabStatus,
-                                                 kActionTabDetails, kActionGuide};
+                                                 kActionTabDetails, kActionSaveImport,
+                                                 kActionGuide};
     int label_width[kHeaderTabCount] = {};
     for (int i = 0; i < kHeaderTabCount; ++i) {
         label_width[i] = m_font.Measure(Tr(header_labels[i]), kFontHeading);
@@ -3850,6 +4044,403 @@ void App::RenderDetails(Surface surface) {
                  kBorder, kText);
 }
 
+void App::StopSaveServices() {
+    m_save_rpc.Stop();
+    StopInstallerServer();
+}
+
+void App::OpenSaveImport() {
+    StopSaveServices();
+    std::string error;
+    const bool directories_ready = save::EnsureSaveDirectories(*m_sd, &error);
+    Trace("save import: page opened directories=%d%s%s",
+          directories_ready ? 1 : 0, error.empty() ? "" : " error=",
+          error.c_str());
+    m_save_rpc.SetLog(m_log);
+    m_save_backup_enabled = true;
+    m_save_result_delete = false;
+    m_save_work_pending = false;
+    m_save_message = error;
+    m_save_game_running = false;
+    m_save_warning.clear();
+    m_save_screen = SaveScreen::List;
+    m_save_selected = 0;
+    RefreshSaveArchives();
+    m_page = Page::SaveImport;
+    m_focus = kActionSaveImport;
+    m_save_rpc_seen = 0;
+    m_save_refresh_frames = 0;
+    std::string rpc_error;
+    if (save::GameRunning(&rpc_error)) {
+        Trace("save import: RPC disabled, game running or state unknown%s%s",
+              rpc_error.empty() ? "" : " error=", rpc_error.c_str());
+        m_save_game_running = true;
+        m_save_warning = Tr(rpc_error.empty()
+            ? i18n::StringId::SaveGameRunning
+            : i18n::StringId::SaveStateUnknown);
+    } else {
+        if (!m_save_rpc.Start(*m_sd, &rpc_error)) {
+            Trace("save import: RPC start failed error=%s", rpc_error.c_str());
+            m_save_message = rpc_error;
+        }
+    }
+    StartInstallerServer();
+}
+
+void App::RefreshSaveArchives() {
+    std::string error;
+    std::vector<save::RestorePoint> points =
+        save::ListRestorePoints(*m_sd, &error);
+    std::vector<save::RestorePoint> imports =
+        save::ListImportArchives(*m_sd, &error);
+    const std::size_t previous = m_save_archives.size();
+    m_save_archives.clear();
+    m_save_archives.insert(m_save_archives.end(), points.begin(), points.end());
+    m_save_archives.insert(m_save_archives.end(), imports.begin(), imports.end());
+    if (m_save_archives.size() != previous) {
+        Trace("save import: archive list refreshed points=%zu imports=%zu total=%zu%s%s",
+              points.size(), imports.size(), m_save_archives.size(),
+              error.empty() ? "" : " error=", error.c_str());
+    }
+    if (m_save_archives.empty()) {
+        m_save_selected = 0;
+    } else if (m_save_selected >= m_save_archives.size()) {
+        m_save_selected = m_save_archives.size() - 1;
+    }
+}
+
+void App::RunSelectedSaveImport() {
+    if (m_save_selected >= m_save_archives.size() || m_save_work_started) return;
+    m_save_work_pending = false;
+    StopSaveServices();
+    m_save_work_archive = m_save_archives[m_save_selected].name;
+    m_save_work_backup = m_save_backup_enabled;
+    Trace("save import: begin archive=%s restore_point=%d",
+          m_save_work_archive.c_str(), m_save_work_backup ? 1 : 0);
+    m_save_work_done.store(false, std::memory_order_release);
+    m_save_work_started = true;
+    const std::string archive = m_save_work_archive;
+    const bool backup = m_save_work_backup;
+    m_save_worker = std::thread([this, archive, backup] {
+        m_save_work_result = save::ImportArchive(*m_sd, archive, backup);
+        m_save_work_done.store(true, std::memory_order_release);
+    });
+}
+
+void App::PollSaveImportWorker() {
+    if (!m_save_work_started ||
+        !m_save_work_done.load(std::memory_order_acquire)) {
+        return;
+    }
+    if (m_save_worker.joinable()) m_save_worker.join();
+    m_save_work_started = false;
+    const save::OperationResult &result = m_save_work_result;
+    m_save_result_delete = false;
+    m_save_result_ok = result.ok;
+    m_save_message = result.ok ? std::string() : result.error;
+    m_save_screen = SaveScreen::Result;
+    if (m_log != nullptr) {
+        char line[384]{};
+        std::snprintf(line, sizeof(line),
+                      "save import: finished ok=%d archive=%s restore_point=%d "
+                      "files=%u bytes=%llu error=%s\n",
+                      result.ok ? 1 : 0, m_save_work_archive.c_str(),
+                      m_save_work_backup ? 1 : 0, result.files,
+                      static_cast<unsigned long long>(result.bytes),
+                      result.error.c_str());
+        m_log->Line("%s", line);
+    }
+}
+
+void App::RenderSaveImport(Surface surface) {
+    m_actions.clear();
+    if (m_save_screen == SaveScreen::List) {
+        bool refresh = false;
+        if (m_save_rpc.CompletedUploads() != m_save_rpc_seen) {
+            m_save_rpc_seen = m_save_rpc.CompletedUploads();
+            refresh = true;
+        }
+        if (++m_save_refresh_frames >= 60u) {
+            m_save_refresh_frames = 0;
+            refresh = m_save_rpc.Listening();
+        }
+        if (refresh) RefreshSaveArchives();
+    }
+    const int width = surface.width - kMargin * 2;
+    const int top = kHeaderHeight + kMargin;
+    const int card_bottom = surface.height - kFooterHeight - kMargin;
+    FillRoundedRect(surface, kMargin, top, width, card_bottom - top, 18, kCard);
+    m_font.Draw(surface, kMargin + 30, top + 24, kFontHeading + 6, kText,
+                Tr(i18n::StringId::SaveManagerTitle));
+    int body = top + 88;
+
+    if (m_save_screen == SaveScreen::List) {
+        const bool show_browser_address = m_http_server.Listening();
+        const bool show_phone_waiting = m_save_rpc.Listening();
+        const int info_top = card_bottom - 54;
+        if (!m_save_warning.empty()) {
+            const int warning_top = top + 82;
+            FillRoundedRect(surface, kMargin + 22, warning_top, width - 44, 50, 12,
+                            kWarnTint);
+            DrawWarnMark(surface, kMargin + 48, warning_top + 25, 18, kWarnBright,
+                         kWarnTint);
+            m_font.Draw(surface, kMargin + 72, warning_top + 14, kFontBody, kWarn,
+                        m_save_warning);
+            body = warning_top + 68;
+        }
+        const int available_rows = std::max(0, (info_top - body - 8) / 48);
+        const int rows = std::max(1, std::min(8, available_rows));
+        if (m_save_archives.empty()) {
+            m_font.Draw(surface, kMargin + 30, body, kFontBody, kWarn,
+                        Tr(i18n::StringId::SaveNone));
+        } else {
+            std::size_t first = 0;
+            if (m_save_selected >= static_cast<std::size_t>(rows)) {
+                first = m_save_selected - static_cast<std::size_t>(rows) + 1;
+            }
+            for (std::size_t row = 0; row < static_cast<std::size_t>(rows) &&
+                                       first + row < m_save_archives.size();
+                 ++row) {
+                const std::size_t index = first + row;
+                const int y = body + static_cast<int>(row) * 48;
+                if (index == m_save_selected) {
+                    FillRoundedRect(surface, kMargin + 22, y - 3, width - 44, 43, 9, kHeader);
+                }
+                const auto &archive = m_save_archives[index];
+                const bool restore_point =
+                    archive.name.rfind(std::string(save::kSaveRoot) + "/", 0) == 0;
+                const std::size_t slash = archive.name.rfind('/');
+                std::string shown;
+                if (!archive.display_name.empty()) {
+                    shown = archive.display_name;
+                    if (!archive.received_local.empty()) {
+                        shown += " · " + archive.received_local;
+                    }
+                    shown += " · " + util::FormatSize(archive.bytes);
+                } else {
+                    if (restore_point && !archive.received_local.empty()) {
+                        shown = std::string(Tr(i18n::StringId::SaveRestorePoint)) +
+                                " · " + archive.received_local + " · " +
+                                util::FormatSize(archive.bytes);
+                    } else {
+                        shown =
+                            (restore_point
+                                 ? std::string(Tr(i18n::StringId::SaveRestorePoint)) + " · "
+                                 : "") +
+                            (slash == std::string::npos ? archive.name
+                                                        : archive.name.substr(slash + 1)) +
+                            " · " + util::FormatSize(archive.bytes);
+                    }
+                }
+                m_font.Draw(surface, kMargin + 36, y + 5, kFontBody,
+                            index == m_save_selected ? kOnHeader : kText, shown);
+                m_actions.push_back({1000 + static_cast<int>(index),
+                                     Rect{kMargin + 22, y - 3, width - 44, 43},
+                                     true, true});
+            }
+            if (m_save_archives.size() > static_cast<std::size_t>(rows)) {
+                constexpr int kScrollWidth = 6;
+                constexpr int kThumbMin = 28;
+                const int track_x = surface.width - kMargin - 14;
+                const int track_y = body;
+                const int track_h = rows * 48 - 10;
+                const int thumb_h = std::max(
+                    kThumbMin,
+                    track_h * rows / static_cast<int>(m_save_archives.size()));
+                const int scroll_max = static_cast<int>(m_save_archives.size()) - rows;
+                const int thumb_y = track_y + (scroll_max == 0 ? 0 :
+                    (track_h - thumb_h) * static_cast<int>(first) / scroll_max);
+                FillRoundedRect(surface, track_x, track_y, kScrollWidth, track_h, 3,
+                                kBorder);
+                FillRoundedRect(surface, track_x, thumb_y, kScrollWidth, thumb_h, 3,
+                                kHeader);
+            }
+        }
+        const char *help = Tr(i18n::StringId::SaveListHelp);
+        const int help_x = kMargin + 30;
+        const int help_width = m_font.Measure(help, kFontSmall);
+        m_font.Draw(surface, help_x, card_bottom - 42, kFontSmall, kSubtle, help);
+        const char *waiting = Tr(i18n::StringId::SaveWaitingForPhone);
+        const int waiting_width =
+            show_phone_waiting ? m_font.Measure(waiting, kFontSmall) : 0;
+        const int waiting_x =
+            surface.width - kMargin - 30 - waiting_width;
+        if (show_browser_address) {
+            /* The address belongs to neither the left-hand key help nor the right-hand waiting
+               state, so centre it in the exact gap those two leave on their shared baseline. */
+            const std::string address = InstallerAddressText();
+            const int gap_left = help_x + help_width + 24;
+            const int gap_right = (show_phone_waiting ? waiting_x : surface.width - kMargin - 30) -
+                                  24;
+            const int gap_width = gap_right - gap_left;
+            if (!address.empty() && gap_width > 0) {
+                const std::string shown =
+                    m_font.Fit(address, kFontSmall, gap_width, 1);
+                const int shown_width = m_font.Measure(shown, kFontSmall);
+                m_font.Draw(surface, gap_left + (gap_width - shown_width) / 2,
+                            card_bottom - 42, kFontSmall, kHeader, shown);
+            }
+        }
+        if (show_phone_waiting) {
+            m_font.Draw(surface, waiting_x, card_bottom - 42, kFontSmall, kGood, waiting);
+        }
+        return;
+    }
+
+    if (m_save_screen == SaveScreen::Working) {
+        const int centre = surface.width / 2;
+        DrawSpinner(surface, centre, body + 132, 30, kHeader);
+        const char *working = Tr(i18n::StringId::SaveWorking);
+        const int working_width = m_font.Measure(working, kFontTitle);
+        m_font.Draw(surface, centre - working_width / 2, body + 190, kFontTitle,
+                    kText, working);
+        const char *note = Tr(i18n::StringId::SaveWorkingNote);
+        const int note_width = m_font.Measure(note, kFontBody);
+        m_font.Draw(surface, centre - note_width / 2, body + 252, kFontBody,
+                    kSubtle, note);
+        return;
+    }
+
+    if (m_save_screen == SaveScreen::Result) {
+        const i18n::StringId result_title = m_save_result_delete
+            ? (m_save_result_ok ? i18n::StringId::SaveDeleteSuccess
+                                : i18n::StringId::SaveDeleteFailed)
+            : (m_save_result_ok ? i18n::StringId::SaveSuccess
+                                : i18n::StringId::SaveFailed);
+        m_font.Draw(surface, kMargin + 30, body + 20, kFontTitle,
+                    m_save_result_ok ? kGood : kBad,
+                    Tr(result_title));
+        if (m_save_result_ok && !m_save_result_delete) {
+            m_font.Draw(surface, kMargin + 30, body + 80, kFontBody, kText,
+                        Tr(i18n::StringId::SaveRestart));
+        } else if (!m_save_result_ok) {
+            m_font.Draw(surface, kMargin + 30, body + 80, kFontBody, kText,
+                        m_save_message);
+        }
+        constexpr int kButtonWidth = 360;
+        constexpr int kButtonHeight = 68;
+        const int bx = kMargin + (width - kButtonWidth) / 2;
+        const int by = card_bottom - 36 - kButtonHeight;
+        const char *continue_label = Tr(i18n::StringId::SaveContinue);
+        const int label_width = m_font.Measure(continue_label, kFontHeading);
+        const int group_width = 40 + 14 + label_width;
+        const int group_x = bx + (kButtonWidth - group_width) / 2;
+        FillRoundedRect(surface, bx, by, kButtonWidth, kButtonHeight, 22, kHeader);
+        DrawKeyBadge(surface, m_font, group_x + 20, by + kButtonHeight / 2, 20,
+                     "A", kOnHeader, kHeader);
+        m_font.Draw(surface, group_x + 54, by + 21, kFontHeading, kOnHeader,
+                    continue_label);
+        m_actions.push_back({kActionSaveConfirm,
+                             Rect{bx, by, kButtonWidth, kButtonHeight}, true, true});
+        return;
+    }
+
+    if (m_save_screen == SaveScreen::DeleteConfirm) {
+        m_font.Draw(surface, kMargin + 30, body + 20, kFontTitle, kWarn,
+                    Tr(i18n::StringId::SaveDeleteTitle));
+        m_font.Draw(surface, kMargin + 30, body + 80, kFontBody, kText,
+                    Tr(i18n::StringId::SaveDeleteBody));
+        constexpr int kButtonWidth = 360;
+        constexpr int kButtonHeight = 68;
+        const int bx = kMargin + (width - kButtonWidth) / 2;
+        const int by = card_bottom - 36 - kButtonHeight;
+        const char *delete_label = Tr(i18n::StringId::SaveDelete);
+        const int label_width = m_font.Measure(delete_label, kFontHeading);
+        const int group_width = 40 + 14 + label_width;
+        const int group_x = bx + (kButtonWidth - group_width) / 2;
+        FillRoundedRect(surface, bx, by, kButtonWidth, kButtonHeight, 22, kWarnBright);
+        DrawKeyBadge(surface, m_font, group_x + 20, by + kButtonHeight / 2, 20,
+                     "A", kText, kWarnBright);
+        m_font.Draw(surface, group_x + 54, by + 21, kFontHeading, kText,
+                    delete_label);
+        m_actions.push_back({kActionSaveDelete,
+                             Rect{bx, by, kButtonWidth, kButtonHeight}, true, true});
+        return;
+    }
+
+    const auto &archive = m_save_archives[m_save_selected];
+    const std::size_t slash = archive.name.rfind('/');
+    const std::string archive_title = !archive.display_name.empty()
+        ? archive.display_name
+        : slash == std::string::npos ? archive.name : archive.name.substr(slash + 1);
+    m_font.Draw(surface, kMargin + 30, body, kFontHeading, kText,
+                archive_title);
+    m_font.Draw(surface, kMargin + 30, body + 42, kFontBody, kSubtle,
+                util::FormatSize(archive.bytes));
+    if (m_save_screen == SaveScreen::Confirm) {
+        constexpr int kTrackWidth = 68;
+        constexpr int kTrackHeight = 36;
+        constexpr int kKnob = 28;
+        const char *backup_label = Tr(i18n::StringId::SaveBackupOption);
+        const int backup_width = m_font.Measure(backup_label, kFontBody);
+        const int track_x = kMargin + width - 30 - kTrackWidth;
+        const int track_y = body + 3;
+        const int label_x = track_x - 18 - backup_width;
+        const int key_x = label_x - 26;
+        DrawKeyBadge(surface, m_font, key_x, body + kTrackHeight / 2, 14,
+                     "X", kSubtle, kBorder);
+        m_font.Draw(surface, label_x, body + 8, kFontBody, kText, backup_label);
+        FillRoundedRect(surface, track_x, track_y, kTrackWidth, kTrackHeight,
+                        kTrackHeight / 2,
+                        m_save_backup_enabled ? kHeader : kBorder);
+        const int knob_x = m_save_backup_enabled
+            ? track_x + kTrackWidth - kKnob - 4
+            : track_x + 4;
+        FillRoundedRect(surface, knob_x, track_y + 4, kKnob, kKnob,
+                        kKnob / 2, kOnHeader);
+        m_actions.push_back({kActionSaveToggle,
+                             Rect{key_x - 22, body - 8,
+                                  track_x + kTrackWidth - key_x + 44, 52},
+                             true, true});
+        if (!m_save_backup_enabled) {
+            m_font.Draw(surface, kMargin + 30, body + 82, kFontBody, kWarn,
+                        Tr(i18n::StringId::SaveNoBackup));
+        }
+        constexpr int kButtonWidth = 360;
+        constexpr int kButtonHeight = 68;
+        const int bx = kMargin + (width - kButtonWidth) / 2;
+        const int by = card_bottom - 36 - kButtonHeight;
+        const char *continue_label = Tr(i18n::StringId::SaveContinue);
+        const int label_width = m_font.Measure(continue_label, kFontHeading);
+        const int group_width = 40 + 14 + label_width;
+        const int group_x = bx + (kButtonWidth - group_width) / 2;
+        FillRoundedRect(surface, bx, by, kButtonWidth, kButtonHeight, 22, kHeader);
+        DrawKeyBadge(surface, m_font, group_x + 20, by + kButtonHeight / 2, 20,
+                     "A", kOnHeader, kHeader);
+        m_font.Draw(surface, group_x + 54, by + 21, kFontHeading, kOnHeader,
+                    continue_label);
+        m_actions.push_back({kActionSaveConfirm,
+                             Rect{bx, by, kButtonWidth, kButtonHeight}, true, true});
+    } else {
+        m_font.Draw(surface, kMargin + 30, body + 110, kFontTitle, kWarn,
+                    Tr(i18n::StringId::SaveFinalTitle));
+        m_font.Draw(surface, kMargin + 30, body + 172, kFontBody, kText,
+                    Tr(i18n::StringId::SaveFinalBody));
+        if (m_save_backup_enabled) {
+            m_font.Draw(surface, kMargin + 30, body + 224, kFontBody, kGood,
+                        Tr(i18n::StringId::SaveBackupWill));
+        } else {
+            m_font.Draw(surface, kMargin + 30, body + 224, kFontBody, kWarn,
+                        Tr(i18n::StringId::SaveNoBackup));
+        }
+        constexpr int kButtonWidth = 360;
+        constexpr int kButtonHeight = 68;
+        const int bx = kMargin + (width - kButtonWidth) / 2;
+        const int by = card_bottom - 36 - kButtonHeight;
+        const char *start_label = Tr(i18n::StringId::SaveStart);
+        const int label_width = m_font.Measure(start_label, kFontHeading);
+        const int group_width = 40 + 14 + label_width;
+        const int group_x = bx + (kButtonWidth - group_width) / 2;
+        FillRoundedRect(surface, bx, by, kButtonWidth, kButtonHeight, 22, kWarnBright);
+        DrawKeyBadge(surface, m_font, group_x + 20, by + kButtonHeight / 2, 20,
+                     "A", kText, kWarnBright);
+        m_font.Draw(surface, group_x + 54, by + 21, kFontHeading, kText,
+                    start_label);
+        m_actions.push_back({kActionSaveConfirm,
+                             Rect{bx, by, kButtonWidth, kButtonHeight}, true, true});
+    }
+}
+
 void App::OpenLogViewer() {
     m_log_source = LogSource::Manager;
     m_agent_log_incomplete = false;
@@ -4651,8 +5242,15 @@ void App::RenderGuide(Surface surface) {
    entry both come through here, so they cannot drift apart. */
 void App::ToggleGuide() {
     if (m_page == Page::Guide) {
-        m_page = m_guide_return;
+        if (m_guide_return == Page::SaveImport) {
+            OpenSaveImport();
+        } else {
+            m_page = m_guide_return;
+        }
     } else {
+        if (m_page == Page::SaveImport) {
+            StopSaveServices();
+        }
         m_guide_return = m_page;
         m_page = Page::Guide;
         Trace("guide: opened from page %d", static_cast<int>(m_guide_return));
@@ -4666,7 +5264,8 @@ void App::ToggleGuide() {
    being dead.  Entering the guide through the ring records where we came from, exactly like the
    - key does, so B on the guide returns to the page the player was reading. */
 void App::SwitchPeerPage(int direction) {
-    const Page peers[acnh_manager::ui::kPeerTabCount] = {Page::Home, Page::Details, Page::Guide};
+    const Page peers[acnh_manager::ui::kPeerTabCount] = {
+        Page::Home, Page::Details, Page::SaveImport, Page::Guide};
     int current = -1;
     for (int i = 0; i < acnh_manager::ui::kPeerTabCount; ++i) {
         if (m_page == peers[i]) {
@@ -4675,6 +5274,13 @@ void App::SwitchPeerPage(int direction) {
         }
     }
     const Page target = peers[acnh_manager::ui::CyclePeerTab(current, direction)];
+    if (m_page == Page::SaveImport && target != Page::SaveImport) {
+        StopSaveServices();
+    }
+    if (target == Page::SaveImport) {
+        OpenSaveImport();
+        return;
+    }
     if (target == Page::Guide) {
         m_guide_return = current >= 0 ? peers[current] : m_page;
         Trace("guide: opened from page %d", static_cast<int>(m_guide_return));
@@ -5477,7 +6083,11 @@ void App::LeaveGameInstall() {
     m_install_returns_to_launcher = false;
     m_install_from_home_action = false;
     LeaveInstallScreen();
-    m_page = m_game_install_return;
+    if (m_game_install_return == Page::SaveImport) {
+        OpenSaveImport();
+    } else {
+        m_page = m_game_install_return;
+    }
 }
 
 void App::LeaveInstallScreen() {
@@ -5950,6 +6560,9 @@ std::string App::InstallerAddressText() const {
    where the run in hand came from: a file picked from the card (Files), the console's keyboard or
    the page (Url), or the page's upload (Upload).  Only the last two need a page watching. */
 bool App::InstallerServerNeeded() const {
+    if (m_page == Page::SaveImport) {
+        return m_save_screen == SaveScreen::List;
+    }
     if (m_page != Page::GameInstall) {
         return false;
     }
@@ -6002,6 +6615,16 @@ void App::StartInstallerServer() {
 }
 
 void App::StopInstallerServer() {
+    /* A browser save upload exists only while its receiving page is active.  Discard a
+       partial staging file when that page goes away instead of leaving its batch-sized
+       allocation and open handle alive until the next upload. */
+    m_http_import_upload.Discard();
+    m_http_import_name.clear();
+    m_http_import_original_name.clear();
+    m_http_import_received_at.clear();
+    m_http_import_received_unix = 0;
+    m_http_import_offset = 0;
+    m_http_import_size = 0;
     if (!m_http_server.Listening()) {
         return;
     }
@@ -6535,6 +7158,136 @@ std::string App::InstallerStatusJson() const {
 
 net::HttpResponse App::ServeHttp(const net::HttpRequest &request) {
     net::HttpResponse response;
+    if (m_page == Page::SaveImport) {
+        if (request.method == "GET" && (request.path == "/" || request.path == "/import")) {
+            response.content_type = "text/html; charset=utf-8";
+            net::SaveUploadPageLabels labels{};
+            labels.title = Tr(i18n::StringId::SaveManagerTitle);
+            labels.hint = Tr(i18n::StringId::SaveManagerHint);
+            labels.choose_title = Tr(i18n::StringId::SaveWebSelectTitle);
+            labels.choose_hint = Tr(i18n::StringId::SaveWebSelectHint);
+            labels.selected = Tr(i18n::StringId::SaveWebSelected);
+            labels.choose_file = Tr(i18n::StringId::SaveWebChooseFile);
+            labels.upload = Tr(i18n::StringId::SaveWebUpload);
+            labels.uploading = Tr(i18n::StringId::SaveWebUploading);
+            labels.complete = Tr(i18n::StringId::SaveWebComplete);
+            labels.complete_hint = Tr(i18n::StringId::SaveWebCompleteHint);
+            labels.error = Tr(i18n::StringId::SaveWebError);
+            response.body = net::BuildSaveUploadPage(labels);
+            return response;
+        }
+        if (request.method == "POST" && request.path == "/import/part") {
+            std::uint64_t offset = 0;
+            const std::string marker = "offset=";
+            const std::size_t at = request.query.find(marker);
+            if (at != std::string::npos) {
+                for (std::size_t i = at + marker.size();
+                     i < request.query.size() && std::isdigit(
+                         static_cast<unsigned char>(request.query[i])); ++i) {
+                    offset = offset * 10 + static_cast<unsigned>(request.query[i] - '0');
+                }
+            }
+            if (offset == 0) {
+                m_http_import_upload.Discard();
+                std::time_t now = std::time(nullptr);
+                std::uint32_t suffix = 0;
+                randomGet(&suffix, sizeof(suffix));
+                m_http_import_name =
+                    save::FormatIncomingArchiveName("browser", now, suffix);
+                m_http_import_original_name = save::SanitizeArchiveDisplayName(
+                    DecodeHexText(net::QueryValue(request.query, "name")));
+                m_http_import_received_at = util::FormatUnixTimeUtc(now);
+                m_http_import_received_unix = static_cast<std::int64_t>(now);
+                m_http_import_offset = 0;
+                m_http_import_size = 0;
+                const std::string part = std::string(save::kImportRoot) + "/" +
+                                         m_http_import_name + ".part";
+                std::string storage_error;
+                if (!m_http_import_upload.Begin(*m_sd, part, &storage_error)) {
+                    response.status = 500;
+                    response.body = "could not create upload staging file\n";
+                    return response;
+                }
+            }
+            if (m_http_import_name.empty() || offset != m_http_import_offset ||
+                request.body.empty() || request.body.size() > 65536 ||
+                m_http_import_offset + request.body.size() > 100ull * 1024ull * 1024ull) {
+                response.status = 409;
+                response.body = "upload offset or size is invalid\n";
+                return response;
+            }
+            std::string storage_error;
+            if (!m_http_import_upload.Append(offset, request.body.data(),
+                                             request.body.size(), &storage_error)) {
+                response.status = 500;
+                response.body = "could not store upload\n";
+                return response;
+            }
+            m_http_import_offset += request.body.size();
+            response.body = "ok\n";
+            return response;
+        }
+        if (request.method == "POST" && request.path == "/import/done") {
+            if (m_http_import_name.empty() || m_http_import_offset == 0) {
+                response.status = 409;
+                response.body = "no upload is active\n";
+                return response;
+            }
+            const std::string part = std::string(save::kImportRoot) + "/" +
+                                     m_http_import_name + ".part";
+            const std::string final = std::string(save::kImportRoot) + "/" +
+                                      m_http_import_name;
+            std::string storage_error;
+            if (!m_http_import_upload.Finish(&storage_error)) {
+                response.status = 500;
+                response.body = "could not finish upload staging file\n";
+                return response;
+            }
+            const save::OperationResult checked = save::ValidateArchive(*m_sd, part);
+            if (!checked.ok) {
+                response.status = 400;
+                response.body = checked.error + "\n";
+                return response;
+            }
+            const std::string comment = save::IncomingArchiveComment(
+                m_http_import_original_name, m_http_import_received_at,
+                m_http_import_received_unix, "browser");
+            std::string metadata_error;
+            if (!comment.empty() &&
+                !save::SetArchiveComment(*m_sd, part, comment, &metadata_error)) {
+                response.status = 500;
+                response.body = "could not store save package metadata\n";
+                return response;
+            }
+            if (!comment.empty()) {
+                const save::OperationResult final_check =
+                    save::ValidateArchive(*m_sd, part);
+                if (!final_check.ok) {
+                    response.status = 400;
+                    response.body = final_check.error + "\n";
+                    return response;
+                }
+            }
+            const util::FsPath from(part);
+            const util::FsPath to(final);
+            Result rc = fsFsRenameFile(m_sd, from.c_str(), to.c_str());
+            if (R_SUCCEEDED(rc)) rc = fsFsCommit(m_sd);
+            if (R_FAILED(rc)) {
+                response.status = 500;
+                response.body = "could not finish upload\n";
+                return response;
+            }
+            m_http_import_upload.Release();
+            m_http_import_name.clear();
+            m_http_import_original_name.clear();
+            m_http_import_received_at.clear();
+            m_http_import_received_unix = 0;
+            m_http_import_offset = 0;
+            RefreshSaveArchives();
+            response.body = "ok\n";
+            return response;
+        }
+    }
     if (request.method == "GET" && (request.path == "/" || request.path == "/index.html")) {
         response.content_type = "text/html; charset=utf-8";
         const std::string_view embedded = payload::EmbeddedInstallerPage();

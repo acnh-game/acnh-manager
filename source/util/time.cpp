@@ -34,4 +34,44 @@ std::string FormatUnixTimeUtc(std::int64_t unix_seconds) {
     return buffer;
 }
 
+bool ParseUtcTimestamp(std::string_view text, std::int64_t *unix_seconds) {
+    if (unix_seconds == nullptr || text.size() != 20 ||
+        text[4] != '-' || text[7] != '-' || text[10] != 'T' ||
+        text[13] != ':' || text[16] != ':' || text[19] != 'Z') {
+        return false;
+    }
+    const auto digits = [&](std::size_t at, std::size_t count) -> int {
+        int value = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            const char c = text[at + i];
+            if (c < '0' || c > '9') return -1;
+            value = value * 10 + (c - '0');
+        }
+        return value;
+    };
+    const int year = digits(0, 4);
+    const int month = digits(5, 2);
+    const int day = digits(8, 2);
+    const int hour = digits(11, 2);
+    const int minute = digits(14, 2);
+    const int second = digits(17, 2);
+    if (year < 1970 || month < 1 || month > 12 || day < 1 || day > 31 ||
+        hour < 0 || hour > 23 || minute < 0 || minute > 59 ||
+        second < 0 || second > 59) {
+        return false;
+    }
+    std::int64_t y = year;
+    const unsigned m = static_cast<unsigned>(month);
+    y -= m <= 2;
+    const std::int64_t era = (y >= 0 ? y : y - 399) / 400;
+    const unsigned yoe = static_cast<unsigned>(y - era * 400);
+    const unsigned mp = m > 2 ? m - 3u : m + 9u;
+    const unsigned doy = (153u * mp + 2u) / 5u +
+                         static_cast<unsigned>(day) - 1u;
+    const unsigned doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
+    const std::int64_t days = era * 146097 + static_cast<std::int64_t>(doe) - 719468;
+    *unix_seconds = days * 86400 + hour * 3600 + minute * 60 + second;
+    return true;
+}
+
 }  // namespace acnh_manager::util
