@@ -5024,6 +5024,19 @@ void App::RenderGuide(Surface surface) {
 
     const int inner_x = kMargin + kCardPadX;
     const int inner_width = width - kCardPadX * 2;
+    constexpr Color kGuideMint{0x47, 0x84, 0x77, 0xFF};
+    constexpr Color kGuideMintTint{0xDF, 0xF2, 0xEB, 0xFF};
+    constexpr Color kGuideMintBorder{0xAF, 0xD2, 0xC5, 0xFF};
+    constexpr Color kGuideViolet{0x7A, 0x87, 0xCE, 0xFF};
+    constexpr Color kGuideVioletTint{0xF0, 0xF2, 0xFF, 0xFF};
+    constexpr Color kGuideVioletBorder{0x87, 0x95, 0xD6, 0xFF};
+    constexpr Color kGuideWarm{0x9B, 0x5F, 0x4C, 0xFF};
+    constexpr Color kGuideWarmTint{0xFF, 0xF8, 0xF4, 0xFF};
+    constexpr Color kGuideWarmBorder{0xE7, 0xB2, 0xA1, 0xFF};
+    constexpr Color kGuideAgentTint{0xFB, 0xE1, 0xD7, 0xFF};
+    constexpr Color kGuideManagerIcon{0xDF, 0xE4, 0xFA, 0xFF};
+
+    enum class GuideIcon { Manager, Agent, MiniApp };
     struct GuideNode {
         int x;
         int y;
@@ -5031,16 +5044,58 @@ void App::RenderGuide(Surface surface) {
         int h;
         i18n::StringId title;
         i18n::StringId subtitle;
+        GuideIcon icon;
+        Color outer;
+        Color fill;
+        Color icon_fill;
+        Color accent;
+        bool compact;
     };
-    const auto draw_node = [&](const GuideNode &node) {
-        FillRoundedRect(page, node.x, node.y, node.w, node.h, 14, kBorder);
-        FillRoundedRect(page, node.x + 3, node.y + 3, node.w - 6, node.h - 6, 11, kCard);
 
-        const int title_size = node.h >= 80 ? kFontHeading : kFontBody;
+    const auto draw_icon = [&](GuideIcon icon, int cx, int cy, Color tile,
+                               Color accent) {
+        if (icon == GuideIcon::Manager) {
+            const int knob_x[] = {cx - 7, cx + 5, cx - 1};
+            for (int line = 0; line < 3; ++line) {
+                const int y = cy - 11 + line * 11;
+                FillRoundedRect(page, cx - 14, y, 28, 4, 2, accent);
+                FillRoundedRect(page, knob_x[line] - 5, y - 4, 10, 12, 5, tile);
+                FillRoundedRect(page, knob_x[line] - 3, y - 2, 6, 8, 3, accent);
+            }
+        } else if (icon == GuideIcon::Agent) {
+            for (int pin = -1; pin <= 1; ++pin) {
+                FillRoundedRect(page, cx + pin * 8 - 1, cy - 19, 3, 7, 1, accent);
+                FillRoundedRect(page, cx + pin * 8 - 1, cy + 12, 3, 7, 1, accent);
+            }
+            FillRoundedRect(page, cx - 16, cy - 14, 32, 28, 8, accent);
+            FillRoundedRect(page, cx - 12, cy - 10, 24, 20, 5, tile);
+            FillRoundedRect(page, cx - 6, cy - 2, 4, 4, 2, accent);
+            FillRoundedRect(page, cx + 2, cy - 2, 4, 4, 2, accent);
+        } else {
+            FillRoundedRect(page, cx - 12, cy - 17, 24, 34, 7, accent);
+            FillRoundedRect(page, cx - 9, cy - 14, 18, 28, 4, tile);
+            FillRoundedRect(page, cx - 2, cy + 11, 4, 4, 2, accent);
+            FillRoundedRect(page, cx - 5, cy - 8, 10, 3, 1, accent);
+        }
+    };
+
+    const auto draw_node = [&](const GuideNode &node) {
+        FillRoundedRect(page, node.x, node.y, node.w, node.h, 18, node.outer);
+        FillRoundedRect(page, node.x + 3, node.y + 3, node.w - 6, node.h - 6, 15,
+                        node.fill);
+
+        const int icon_size = node.compact ? 44 : 52;
+        const int icon_top = node.y + (node.compact ? 10 : 14);
+        const int icon_x = node.x + (node.w - icon_size) / 2;
+        FillRoundedRect(page, icon_x, icon_top, icon_size, icon_size,
+                        node.compact ? 14 : 17, node.icon_fill);
+        draw_icon(node.icon, icon_x + icon_size / 2, icon_top + icon_size / 2,
+                  node.icon_fill, node.accent);
+
+        const int title_size = node.compact ? kFontHeading - 2 : kFontHeading;
         const int title_height = m_font.LineHeight(title_size);
-        const int subtitle_height = m_font.LineHeight(kFontSmall);
-        const int text_height = title_height + 4 + subtitle_height;
-        const int title_y = node.y + (node.h - text_height) / 2;
+        const int title_y =
+            icon_top + icon_size + (node.compact ? 3 : 5);
         const std::string node_title =
             m_font.Fit(Tr(node.title), title_size, node.w - 24, 1);
         const int title_width = m_font.Measure(node_title, title_size);
@@ -5051,62 +5106,90 @@ void App::RenderGuide(Surface surface) {
             m_font.Fit(Tr(node.subtitle), kFontSmall, node.w - 24, 1);
         const int subtitle_width = m_font.Measure(subtitle, kFontSmall);
         m_font.Draw(page, node.x + (node.w - subtitle_width) / 2,
-                    title_y + title_height + 4, kFontSmall, kSubtle, subtitle.c_str());
+                    title_y + title_height + (node.compact ? 0 : 1),
+                    kFontSmall, kSubtle, subtitle.c_str());
     };
 
     constexpr int kSideW = 268;
     constexpr int kGameW = 424;
     constexpr int kNodeGap = 96;
-    constexpr int kSideH = 112;
+    constexpr int kSideH = 156;
     constexpr int kGameH = 188;
-    constexpr int kSideY = diagram_top + 52;
-    constexpr int kGameY = diagram_top + 28;
+    constexpr int kSideY = diagram_top + 34;
+    constexpr int kGameY = diagram_top + 18;
     const int manager_x = inner_x;
     const int game_x = manager_x + kSideW + kNodeGap;
     const int mini_x = game_x + kGameW + kNodeGap;
     draw_node({manager_x, kSideY, kSideW, kSideH, i18n::StringId::GuideNodeManager,
-               i18n::StringId::GuideNodeManagerSub});
+               i18n::StringId::GuideNodeManagerSub, GuideIcon::Manager,
+               kGuideVioletBorder, kGuideVioletTint, kGuideManagerIcon,
+               kGuideViolet, false});
     draw_node({mini_x, kSideY, kSideW, kSideH, i18n::StringId::GuideNodeMiniApp,
-               i18n::StringId::GuideNodeMiniAppSub});
+               i18n::StringId::GuideNodeMiniAppSub, GuideIcon::MiniApp,
+               kGuideMintBorder, kCard, kGuideMintTint, kGuideMint, false});
 
-    FillRoundedRect(page, game_x, kGameY, kGameW, kGameH, 16, kBorder);
-    FillRoundedRect(page, game_x + 3, kGameY + 3, kGameW - 6, kGameH - 6, 13, kCard);
+    FillRoundedRect(page, game_x, kGameY, kGameW, kGameH, 20, kGuideWarmBorder);
+    FillRoundedRect(page, game_x + 3, kGameY + 3, kGameW - 6, kGameH - 6, 17,
+                    kGuideWarmTint);
     const std::string game_title =
-        m_font.Fit(Tr(i18n::StringId::GuideNodeGame), kFontBody, kGameW - 40, 1);
-    m_font.DrawBold(page, game_x + 20, kGameY + 12, kFontBody, kText,
+        m_font.Fit(Tr(i18n::StringId::GuideNodeGame), kFontBody, kGameW - 44, 1);
+    m_font.DrawBold(page, game_x + 22, kGameY + 12, kFontBody, kGuideWarm,
                     game_title.c_str());
-    draw_node({game_x + 24, kGameY + 62, kGameW - 48, 100,
-               i18n::StringId::GuideNodeAgent, i18n::StringId::GuideNodeAgentSub});
+    draw_node({game_x + 20, kGameY + 52, kGameW - 40, 122,
+               i18n::StringId::GuideNodeAgent, i18n::StringId::GuideNodeAgentSub,
+               GuideIcon::Agent, kGuideWarmBorder, kCard, kGuideAgentTint,
+               kGuideWarm, true});
 
-    const auto draw_right_arrow = [&](int x1, int x2, int y, i18n::StringId label) {
+    const std::uint64_t now_ms =
+        armTicksToNs(armGetSystemTick()) / 1000000ull;
+    const auto draw_arrow = [&](int gap_left, int gap_right, int y,
+                                bool points_right, Color accent, Color tint,
+                                Color border, i18n::StringId label) {
         constexpr int kArrow = 13;
-        FillRect(page, x1, y - 1, x2 - x1 - kArrow, 3, kHeader);
-        for (int row = 0; row < kArrow; ++row) {
-            const int half = kArrow - row;
-            FillRect(page, x2 - kArrow + row, y - half, 1, half * 2 + 1, kHeader);
+        const int tip = points_right ? gap_right - 4 : gap_left + 4;
+        const int body_left = points_right ? gap_left + 10 : tip + kArrow + 2;
+        const int body_right = points_right ? tip - kArrow - 2 : gap_right - 10;
+        if (body_right > body_left) {
+            FillRect(page, body_left, y - 1, body_right - body_left, 2, border);
         }
-        constexpr int kArrowLabelSize = 14;
-        const std::string text = m_font.Fit(Tr(label), kArrowLabelSize, x2 - x1, 1);
-        const int text_width = m_font.Measure(text, kArrowLabelSize);
-        m_font.Draw(page, x1 + (x2 - x1 - text_width) / 2, y - 30, kArrowLabelSize,
-                    kHeaderPanel, text.c_str());
-    };
-    const auto draw_left_arrow = [&](int x1, int x2, int y, i18n::StringId label) {
-        constexpr int kArrow = 13;
-        FillRect(page, x2 + kArrow, y - 1, x1 - x2 - kArrow, 3, kHeader);
-        for (int row = 0; row < kArrow; ++row) {
-            const int half = row + 1;
-            FillRect(page, x2 + row, y - half, 1, half * 2 + 1, kHeader);
+
+        constexpr int kDash = 11;
+        constexpr int kPeriod = 22;
+        int phase = static_cast<int>((now_ms / 32ull) % kPeriod);
+        if (!points_right && phase != 0) phase = kPeriod - phase;
+        for (int x = body_left + phase - kPeriod; x < body_right; x += kPeriod) {
+            const int x0 = std::max(body_left, x);
+            const int x1 = std::min(body_right, x + kDash);
+            if (x1 > x0) {
+                FillRoundedRect(page, x0, y - 2, x1 - x0, 4, 2, accent);
+            }
         }
-        constexpr int kArrowLabelSize = 14;
-        const std::string text = m_font.Fit(Tr(label), kArrowLabelSize, x1 - x2, 1);
-        const int text_width = m_font.Measure(text, kArrowLabelSize);
-        m_font.Draw(page, x2 + (x1 - x2 - text_width) / 2, y - 30, kArrowLabelSize,
-                    kHeaderPanel, text.c_str());
+        for (int column = 0; column < kArrow; ++column) {
+            const int half = points_right ? kArrow - 1 - column : column;
+            const int x = points_right ? tip - kArrow + column : tip + column;
+            FillRect(page, x, y - half, 1, half * 2 + 1, accent);
+        }
+
+        constexpr int kLabelSize = 15;
+        const std::string text =
+            m_font.Fit(Tr(label), kLabelSize, gap_right - gap_left - 12, 1);
+        const int text_width = m_font.Measure(text, kLabelSize);
+        const int pill_w = text_width + 24;
+        const int pill_h = 28;
+        const int pill_x = gap_left + (gap_right - gap_left - pill_w) / 2;
+        const int pill_y = y - 42;
+        FillRoundedRect(page, pill_x, pill_y, pill_w, pill_h, pill_h / 2, border);
+        FillRoundedRect(page, pill_x + 2, pill_y + 2, pill_w - 4, pill_h - 4,
+                        (pill_h - 4) / 2, tint);
+        m_font.Draw(page, pill_x + (pill_w - text_width) / 2,
+                    pill_y + (pill_h - m_font.LineHeight(kLabelSize)) / 2,
+                    kLabelSize, accent, text.c_str());
     };
     const int arrow_y = kSideY + kSideH / 2;
-    draw_right_arrow(manager_x + kSideW, game_x, arrow_y, i18n::StringId::GuideArrowInstall);
-    draw_left_arrow(mini_x, game_x + kGameW, arrow_y, i18n::StringId::GuideArrowOperate);
+    draw_arrow(manager_x + kSideW, game_x, arrow_y, true, kGuideViolet,
+               kGuideVioletTint, kGuideVioletBorder, i18n::StringId::GuideArrowManage);
+    draw_arrow(game_x + kGameW, mini_x, arrow_y, false, kGuideMint,
+               kGuideMintTint, kGuideMintBorder, i18n::StringId::GuideArrowOperate);
 
     const int summary_y = diagram_top + 244;
     const int summary_width = inner_width;

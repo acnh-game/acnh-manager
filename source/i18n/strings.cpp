@@ -87,14 +87,14 @@ constexpr Entry kStrings[] = {
     {"Game Agent", "Game Agent"},  /* GuideNodeAgent */
     {"游戏内执行", "Runs in game"},  /* GuideNodeAgentSub */
     {"ACNH-Manager", "ACNH-Manager"},  /* GuideNodeManager */
-    {"安装 / 更新", "Install / update"},  /* GuideNodeManagerSub */
+    {"安装 / 更新 / 卸载", "Install / update / remove"},  /* GuideNodeManagerSub */
     {"《森友物码册》", "Catalogue app"},  /* GuideNodeMiniApp */
     {"扫码 / 浏览 / 发送", "Pair / browse / send"},  /* GuideNodeMiniAppSub */
-    {"安装", "Install"},  /* GuideArrowInstall */
+    {"管理", "Manage"},  /* GuideArrowManage */
     {"操作", "Operate"},  /* GuideArrowOperate */
     {"主要能力：小程序一键物品送入游戏背包；我的设计（浏览、试穿、穿戴与整理）；岛屿清洁。", "Main features: one-tap item delivery to in-game pockets; My Design (browse, preview, wear, organize); island cleaning."},  /* GuideFeatures */
-    {"里数、铃钱与游戏时间；连接面板；存档与导出；游戏相册；反应与舞蹈编排。", "Nook Miles, Bells, game time; connection panel; saves and export; game album; reactions and dances."},  /* GuideFeaturesMore */
-    {"日常：游戏 + 小程序。Manager 只在安装和更新时使用。", "Day to day: game + Catalogue app. Use Manager only to install or update."},  /* GuideFlow */
+    {"里数、铃钱与游戏时间的修改；连接面板；存档、导出与恢复；游戏相册；反应与舞蹈编排。", "Modifying Nook Miles, Bells, and game time; connection panel; saves, export, and restore; game album; reactions and dances."},  /* GuideFeaturesMore */
+    {"日常：游戏 + 小程序。安装、更新、卸载或恢复存档时再打开 Manager。", "Day to day: game + Catalogue app. Open Manager to install, update, remove, or restore."},  /* GuideFlow */
     {"微信小程序", "WeChat mini-app"},  /* GuideMiniAppTitle */
     {"微信扫一扫，打开《森友物码册》", "Scan with WeChat to open the catalogue"},  /* GuideScan */
     {"森友物码册指南", "Catalogue guide"},  /* GuideWebTitle */

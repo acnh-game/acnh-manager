@@ -110,7 +110,7 @@ enum class StringId {
     GuideNodeManagerSub,
     GuideNodeMiniApp,
     GuideNodeMiniAppSub,
-    GuideArrowInstall,
+    GuideArrowManage,
     GuideArrowOperate,
     GuideFeatures,
     GuideFeaturesMore,
