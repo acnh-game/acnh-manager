@@ -123,6 +123,7 @@ constexpr Color kWarnBright{0xD2, 0x9A, 0x00, 0xFF};
 /* Fill behind the home warning strip: pale yellow rather than peach, so the whole strip reads as
    a caution instead of a pinkish alert. */
 constexpr Color kWarnTint{0xFB, 0xF1, 0xCE, 0xFF};
+constexpr Color kWarnPulse{0xFF, 0xDD, 0x8A, 0xFF};
 constexpr Color kOnHeader{0xFF, 0xFF, 0xFF, 0xFF};
 constexpr Color kHeaderSubtle{0xD5, 0xF2, 0xEC, 0xFF};
 constexpr Color kHeaderBadge{0x59, 0xCD, 0xB9, 0xFF};
@@ -1963,11 +1964,14 @@ void App::HandleKeys(u32 down) {
                            m_save_selected + 1 < m_save_archives.size()) {
                     ++m_save_selected;
                 } else if ((down & HidNpadButton_A) != 0 &&
-                           m_save_selected < m_save_archives.size() &&
-                           !m_save_game_running) {
-                    StopSaveServices();
-                    m_save_backup_enabled = true;
-                    m_save_screen = SaveScreen::Confirm;
+                           m_save_selected < m_save_archives.size()) {
+                    if (m_save_game_running) {
+                        NoteSaveRestoreBlocked();
+                    } else {
+                        StopSaveServices();
+                        m_save_backup_enabled = true;
+                        m_save_screen = SaveScreen::Confirm;
+                    }
                 } else if ((down & HidNpadButton_Y) != 0 &&
                            m_save_selected < m_save_archives.size()) {
                     StopSaveServices();
@@ -2132,7 +2136,11 @@ void App::ActivateAction(int id) {
     if (m_page == Page::SaveImport && id >= 1000) {
         const std::size_t index = static_cast<std::size_t>(id - 1000);
         if (m_save_screen == SaveScreen::List && index < m_save_archives.size()) {
-            if (m_save_game_running) return;
+            if (m_save_game_running) {
+                m_save_selected = index;
+                NoteSaveRestoreBlocked();
+                return;
+            }
             StopSaveServices();
             m_save_selected = index;
             m_save_backup_enabled = true;
@@ -4046,7 +4054,14 @@ void App::RenderDetails(Surface surface) {
 
 void App::StopSaveServices() {
     m_save_rpc.Stop();
+    m_save_blocked_until_ms = 0;
     StopInstallerServer();
+}
+
+void App::NoteSaveRestoreBlocked() {
+    m_save_blocked_until_ms =
+        armTicksToNs(armGetSystemTick()) / 1000000ull + 1800;
+    Trace("save import: restore blocked by game state");
 }
 
 void App::OpenSaveImport() {
@@ -4062,6 +4077,7 @@ void App::OpenSaveImport() {
     m_save_work_pending = false;
     m_save_message = error;
     m_save_game_running = false;
+    m_save_blocked_until_ms = 0;
     m_save_warning.clear();
     m_save_screen = SaveScreen::List;
     m_save_selected = 0;
@@ -4180,19 +4196,49 @@ void App::RenderSaveImport(Surface surface) {
         const int info_top = card_bottom - 54;
         if (!m_save_warning.empty()) {
             const int warning_top = top + 82;
-            FillRoundedRect(surface, kMargin + 22, warning_top, width - 44, 50, 12,
-                            kWarnTint);
+            const std::uint64_t now_ms =
+                armTicksToNs(armGetSystemTick()) / 1000000ull;
+            const bool blocked_feedback =
+                m_save_game_running && now_ms < m_save_blocked_until_ms;
+            Color warning_fill = kWarnTint;
+            const char *warning_text = m_save_warning.c_str();
+            if (blocked_feedback) {
+                const float wave =
+                    0.5f + 0.5f * std::sin(
+                        static_cast<float>(now_ms % 1000ull) / 110.0f);
+                const auto mix = [wave](u8 from, u8 to) {
+                    return static_cast<u8>(std::lround(
+                        static_cast<float>(from) +
+                        (static_cast<float>(to) - static_cast<float>(from)) * wave));
+                };
+                warning_fill = Color{
+                    mix(kWarnTint.r, kWarnPulse.r),
+                    mix(kWarnTint.g, kWarnPulse.g),
+                    mix(kWarnTint.b, kWarnPulse.b),
+                    0xFF,
+                };
+                warning_text = Tr(i18n::StringId::SaveGameRunningBlocked);
+                FillRoundedRect(surface, kMargin + 22, warning_top, width - 44,
+                                50, 12, kWarnBright);
+                FillRoundedRect(surface, kMargin + 25, warning_top + 3,
+                                width - 50, 44, 9, warning_fill);
+            } else {
+                FillRoundedRect(surface, kMargin + 22, warning_top, width - 44,
+                                50, 12, kWarnTint);
+            }
             DrawWarnMark(surface, kMargin + 48, warning_top + 25, 18, kWarnBright,
-                         kWarnTint);
+                         warning_fill);
             m_font.Draw(surface, kMargin + 72, warning_top + 14, kFontBody, kWarn,
-                        m_save_warning);
+                        warning_text);
             body = warning_top + 68;
         }
         const int available_rows = std::max(0, (info_top - body - 8) / 48);
         const int rows = std::max(1, std::min(8, available_rows));
         if (m_save_archives.empty()) {
-            m_font.Draw(surface, kMargin + 30, body, kFontBody, kWarn,
+            m_font.Draw(surface, kMargin + 30, body, kFontHeading, kWarn,
                         Tr(i18n::StringId::SaveNone));
+            m_font.Draw(surface, kMargin + 30, body + 54, kFontBody, kText,
+                        Tr(i18n::StringId::SaveNoneHint), width - 60);
         } else {
             std::size_t first = 0;
             if (m_save_selected >= static_cast<std::size_t>(rows)) {
@@ -4256,7 +4302,9 @@ void App::RenderSaveImport(Surface surface) {
                                 kHeader);
             }
         }
-        const char *help = Tr(i18n::StringId::SaveListHelp);
+        const char *help = Tr(m_save_game_running
+                                  ? i18n::StringId::SaveListHelpRunning
+                                  : i18n::StringId::SaveListHelp);
         const int help_x = kMargin + 30;
         const int help_width = m_font.Measure(help, kFontSmall);
         m_font.Draw(surface, help_x, card_bottom - 42, kFontSmall, kSubtle, help);

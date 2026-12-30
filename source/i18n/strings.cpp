@@ -417,9 +417,12 @@ constexpr Entry kStrings[] = {
     {"存档恢复已完成", "Save restore completed"},  /* SaveSuccess */
     {"请退出 ACNH-Manager，再重新启动游戏检查恢复结果。", "Exit ACNH-Manager, then start the game again to check the restored save."},  /* SaveRestart */
     {"恢复未完成", "Save restore did not complete"},  /* SaveFailed */
-    {"没有可用的存档包。请把存档包放到 /switch/ACNH-Manager/save-imports", "No save packages are available. Put a save package in /switch/ACNH-Manager/save-imports."},  /* SaveNone */
+    {"还没有可用的存档包", "No save packages yet"},  /* SaveNone */
+    {"可以在小程序中打开“存档管理”，在要恢复的存档卡片下方点击“恢复”，上传对应的存档包；也可以在电脑浏览器中打开下方显示的上传网址，上传存档包。", "Open Save management in the mini program, then choose Restore below the save whose package you want to upload. You can also open the upload URL shown below in a computer browser to upload a save package."},  /* SaveNoneHint */
     {"上下选择，A 继续，Y 删除存档包，B 返回", "Up/down: select  A: continue  Y: delete save package  B: back"},  /* SaveListHelp */
+    {"彻底关闭游戏后才能恢复存档，Y 删除存档包，B 返回", "Fully close the game to restore a save  Y: delete  B: back"},  /* SaveListHelpRunning */
     {"游戏正在运行。请完全关闭游戏，再重新进入存档管理。", "Animal Crossing is running. Fully close it, then reopen Save management."},  /* SaveGameRunning */
+    {"请先彻底关闭游戏，再恢复存档。", "Fully close the game before restoring a save."},  /* SaveGameRunningBlocked */
     {"请选择存档包", "Choose a save package"},  /* SaveChoosePackage */
     {"存档包已删除", "Save package deleted"},  /* SaveDeleteSuccess */
     {"删除存档包失败", "Could not delete save package"},  /* SaveDeleteFailed */

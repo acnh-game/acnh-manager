@@ -639,6 +639,7 @@ private:
     enum class SaveScreen { List, Confirm, FinalConfirm, Working, DeleteConfirm, Result };
     void OpenSaveImport();
     void StopSaveServices();
+    void NoteSaveRestoreBlocked();
     void RefreshSaveArchives();
     void RunSelectedSaveImport();
     void PollSaveImportWorker();
@@ -658,6 +659,7 @@ private:
     bool m_save_work_backup{false};
     std::thread m_save_worker{};
     bool m_save_game_running{false};
+    std::uint64_t m_save_blocked_until_ms{0};
     std::string m_save_warning{};
     std::string m_http_import_name{};
     std::string m_http_import_original_name{};
