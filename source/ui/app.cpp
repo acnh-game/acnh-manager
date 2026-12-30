@@ -5144,8 +5144,9 @@ void App::RenderGuide(Surface surface) {
         armTicksToNs(armGetSystemTick()) / 1000000ull;
     const auto draw_arrow = [&](int gap_left, int gap_right, int y,
                                 bool points_right, Color accent, Color tint,
-                                Color border, i18n::StringId label) {
-        constexpr int kArrow = 13;
+                                Color border, i18n::StringId label,
+                                int arrow_size, bool draw_label) {
+        const int kArrow = arrow_size;
         const int tip = points_right ? gap_right - 4 : gap_left + 4;
         const int body_left = points_right ? gap_left + 10 : tip + kArrow + 2;
         const int body_right = points_right ? tip - kArrow - 2 : gap_right - 10;
@@ -5170,26 +5171,34 @@ void App::RenderGuide(Surface surface) {
             FillRect(page, x, y - half, 1, half * 2 + 1, accent);
         }
 
-        constexpr int kLabelSize = 15;
-        const std::string text =
-            m_font.Fit(Tr(label), kLabelSize, gap_right - gap_left - 12, 1);
-        const int text_width = m_font.Measure(text, kLabelSize);
-        const int pill_w = text_width + 24;
-        const int pill_h = 28;
-        const int pill_x = gap_left + (gap_right - gap_left - pill_w) / 2;
-        const int pill_y = y - 42;
-        FillRoundedRect(page, pill_x, pill_y, pill_w, pill_h, pill_h / 2, border);
-        FillRoundedRect(page, pill_x + 2, pill_y + 2, pill_w - 4, pill_h - 4,
-                        (pill_h - 4) / 2, tint);
-        m_font.Draw(page, pill_x + (pill_w - text_width) / 2,
-                    pill_y + (pill_h - m_font.LineHeight(kLabelSize)) / 2,
-                    kLabelSize, accent, text.c_str());
+        if (draw_label) {
+            constexpr int kLabelSize = 15;
+            const std::string text =
+                m_font.Fit(Tr(label), kLabelSize, gap_right - gap_left - 12, 1);
+            const int text_width = m_font.Measure(text, kLabelSize);
+            const int pill_w = text_width + 24;
+            const int pill_h = 28;
+            const int pill_x = gap_left + (gap_right - gap_left - pill_w) / 2;
+            const int pill_y = y - 44;
+            FillRoundedRect(page, pill_x, pill_y, pill_w, pill_h, pill_h / 2,
+                            border);
+            FillRoundedRect(page, pill_x + 2, pill_y + 2, pill_w - 4,
+                            pill_h - 4, (pill_h - 4) / 2, tint);
+            m_font.Draw(page, pill_x + (pill_w - text_width) / 2,
+                        pill_y + (pill_h - m_font.LineHeight(kLabelSize)) / 2,
+                        kLabelSize, accent, text.c_str());
+        }
     };
     const int arrow_y = kSideY + kSideH / 2;
     draw_arrow(manager_x + kSideW, game_x, arrow_y, true, kGuideViolet,
-               kGuideVioletTint, kGuideVioletBorder, i18n::StringId::GuideArrowManage);
-    draw_arrow(game_x + kGameW, mini_x, arrow_y, false, kGuideMint,
-               kGuideMintTint, kGuideMintBorder, i18n::StringId::GuideArrowOperate);
+               kGuideVioletTint, kGuideVioletBorder, i18n::StringId::GuideArrowManage,
+               13, true);
+    draw_arrow(game_x + kGameW, mini_x, arrow_y - 6, true, kGuideMint,
+               kGuideMintTint, kGuideMintBorder, i18n::StringId::GuideArrowOperate,
+               10, true);
+    draw_arrow(game_x + kGameW, mini_x, arrow_y + 6, false, kGuideMint,
+               kGuideMintTint, kGuideMintBorder, i18n::StringId::GuideArrowOperate,
+               10, false);
 
     const int summary_y = diagram_top + 244;
     const int summary_width = inner_width;
