@@ -1975,3 +1975,24 @@ forwarder，再从干净树执行 `tools/release.sh --manager-only`。最终 NRO
   撤销并删除旧分支，下一版改走 GitHub Release 驱动的自动更新流程；
 - 本次发布流程没有新增 Manager 实机界面验收；Agent 1.17.0 相册删除的实机验证记录见
   Agent 仓库的发布说明。
+
+## 2.6.0 发布构建与分发验收(2027-01-01)
+
+ACNH-Manager 2.6.0 内嵌 ACNH Agent 1.18.0。先在提交 `481f378` 导入 Agent、重建并提交
+forwarder 与公开历史档案，再从干净树执行 `tools/release.sh --manager-only`。最终 NRO
+构建戳为 `2027-01-01T15:18:18Z+481f378+src:ba974865+release`，不含 `-dirty` 或
+`+devaids`。
+
+- NRO 大小 `4,999,309 B`；
+- NRO SHA-256 `4d4440e5b682a4d995b937d727a869386fbbc3d88e355f1d0b5237ffa4ffcb47`；
+- `tools/verify-release.py --nro` 102 项检查全部通过；
+- 发布锁与内嵌 payload 均为 Agent 1.18.0 / commit `225ecd87630f` / tag `release-1.18.0`；
+- Agent 的 host tests、163 个 Python 测试、`make audit`、正式发布构建与 `release-check` 通过；
+- Manager 的 24 个 Python 测试、4469 项 C++ 检查、固定镜像构建和 i18n 顺序检查通过；
+- API 正式源的 Agent 1.18.0 三件套、Manager 2.6.0 NRO、Manifest 与双签完成公网逐字节回读；
+- GitHub `v2.6.0` Release 已正式发布为最新稳定版，包含唯一同名 NRO 附件，元数据大小和摘要
+  与签名记录一致；
+- `tools/check-distribution.py --nro` 确认 Manager 自有渠道全部一致；检查时官方商店仍为
+  2.4.7，等待 Release 驱动的自动更新流程处理；
+- 本次发布流程没有新增 Manager 实机界面验收；存档恢复、居民编辑、移动速度与启动诊断的
+  功能和限制分别见对应长期文档及 Agent 1.18.0 发布说明。

@@ -46,7 +46,7 @@
 
 - [x] `packaging/listing.json` 的 details 保持冻结；changelog 只有当前 `APP_VERSION` 的一行中英文改动；
 - [x] `assets/icon.png` 与 `assets/screen.png`(横幅)都是最新设计稿;
-- [x] 截图已更新为 2.2.1 英文界面(`assets/screenshots/`,真机四张;2.2.2 至 2.5.0 沿用);
+- [x] 截图已更新为 2.2.1 英文界面(`assets/screenshots/`,真机四张;2.2.2 至 2.6.0 沿用);
 - [x] 最终 NRO 与签名 Manifest 记录的大小、SHA-256 一致；`pkgbuild.json` 的 update 资产指向
       同一版本的 GitHub Release：
       `https://github.com/acnh-game/acnh-manager/releases/download/v<版本>/acnh-manager-<版本>.nro`。
@@ -54,11 +54,10 @@
 - [ ] 本地测试仓库(`repo.json` + Sphaira 自定义商店源)能完成搜索→安装→更新→卸载;
 - [x] PR 里带上 `icon.png`(必需)与 `screen.png`/截图(推荐)。
 
-当前状态:2.5.0 的代码、重新生成的 forwarder、双签材料、内嵌 Agent 1.17.0 和版本化 NRO
-已经发布；GitHub `v2.5.0` Release 附有同名 NRO 资产。人工提交的商店 PR #1219 未被合并，
-现已撤销并删除对应 fork 分支；官方商店仍停留在 2.4.7。下一版 Manager 按
-`docs/release-process.md` 的 GitHub Release 自动更新流程发布，不再预先提交人工商店 PR，
-先等待更新机器人创建 `[auto]` PR；只有机器人未处理时才使用手工兜底。
+当前状态:2.6.0 的代码、重新生成的 forwarder、双签材料、内嵌 Agent 1.18.0 和版本化 NRO
+已经发布；GitHub `v2.6.0` Release 是当前最新稳定版并附有唯一同名 NRO 资产。按新流程
+不再预先提交人工商店 PR，等待更新机器人创建 `[auto]` PR；只有机器人未处理时才使用手工
+兜底。检查时官方商店仍停留在 2.4.7。
 
 更早的 2.4.7 PR #1166、2.2.1 PR #975 与 1.0.1 初始收录 PR #852 均已合并；旧 2.4.6
 PR #1163 已关闭并删除旧分支。下表的未勾选项表示本版商店验收仍需完成的项目，不代表功能未实现。
@@ -69,8 +68,9 @@ PR #1163 已关闭并删除旧分支。下表的未勾选项表示本版商店�
 - `pkgbuild.json` 的 update 资产使用 GitHub Release 中的版本化 NRO，发布工具不覆盖该附件；
 - `pkgbuild.json` 的 `info.url` 使用 GitHub 仓库主页，不当作下载地址；
 - 商店元数据不参与 Manager 运行时更新源的定义。
-- 每个新 Manager 版本都从最新 `upstream/main` 建立新分支和 PR。如果上一版 Manager PR
-  仍未合并，必须先关闭旧 PR、删除旧分支，并新建替代 PR；禁止继续修改、追加提交或重定向旧 PR。
+- 正常情况下由更新机器人根据正式 Release 创建 `[auto]` PR；禁止继续修改旧的手工 PR。
+  机器人未处理而需要人工兜底时，从最新 `upstream/main` 建立新分支和 PR；若上一版人工 PR
+  仍未合并，先关闭旧 PR 和旧分支，再提交替代 PR。
 
 PR 里该带的文件(其余都是构建期产物,按上游 README 排除):
 
