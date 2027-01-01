@@ -419,8 +419,8 @@ constexpr Entry kStrings[] = {
     {"恢复未完成", "Save restore did not complete"},  /* SaveFailed */
     {"还没有可用的存档包", "No save packages yet"},  /* SaveNone */
     {"可以在小程序中打开“存档管理”，在要恢复的存档卡片下方点击“恢复”，上传对应的存档包；也可以在电脑浏览器中打开下方显示的上传网址，上传存档包。", "Open Save management in the mini program, then choose Restore below the save whose package you want to upload. You can also open the upload URL shown below in a computer browser to upload a save package."},  /* SaveNoneHint */
-    {"上下选择，A 继续，Y 删除存档包，B 返回", "Up/down: select  A: continue  Y: delete save package  B: back"},  /* SaveListHelp */
-    {"彻底关闭游戏后才能恢复存档，Y 删除存档包，B 返回", "Fully close the game to restore a save  Y: delete  B: back"},  /* SaveListHelpRunning */
+    {"上下选择，A 继续，X 重命名，Y 删除存档包，B 返回", "Up/down: select  A: continue  X: rename  Y: delete save package  B: back"},  /* SaveListHelp */
+    {"彻底关闭游戏后才能恢复存档，X 重命名，Y 删除，B 返回", "Fully close the game to restore a save  X: rename  Y: delete  B: back"},  /* SaveListHelpRunning */
     {"游戏正在运行。请完全关闭游戏，再重新进入存档管理。", "Animal Crossing is running. Fully close it, then reopen Save management."},  /* SaveGameRunning */
     {"请先彻底关闭游戏，再恢复存档。", "Fully close the game before restoring a save."},  /* SaveGameRunningBlocked */
     {"请选择存档包", "Choose a save package"},  /* SaveChoosePackage */
@@ -428,6 +428,15 @@ constexpr Entry kStrings[] = {
     {"删除存档包失败", "Could not delete save package"},  /* SaveDeleteFailed */
     {"等待手机发送存档…", "Waiting for a save from your phone…"},  /* SaveWaitingForPhone */
     {"无法确认游戏是否已关闭。请关闭游戏，重启主机后再试。", "Could not confirm the game is closed. Close it, restart the console, then try again."},  /* SaveStateUnknown */
+    {"居民修改：正在准备新存档", "Residents: preparing the new save"},  /* ResidentJobPreparing */
+    {"居民修改：正在创建前置备份", "Residents: creating the required backup"},  /* ResidentJobBackingUp */
+    {"居民修改：正在写入存档", "Residents: writing the save"},  /* ResidentJobWriting */
+    {"居民修改已完成，可以重新启动游戏", "Resident replacement finished. You can start the game again."},  /* ResidentJobFinished */
+    {"居民修改在写入前停止，存档未被修改", "Resident replacement stopped before writing; the save is unchanged."},  /* ResidentJobStopped */
+    {"居民修改的写入结果尚未确定", "The resident replacement write result is undetermined."},  /* ResidentJobUnknown */
+    {"输入新的存档名称（最多 150 个字符）；留空可恢复默认显示", "Enter a new save name (up to 150 characters). Leave it empty to restore the default label."},  /* SaveRenameHint */
+    {"存档名称已更新", "Save name updated"},  /* SaveRenameSuccess */
+    {"重命名存档失败", "Could not rename the save"},  /* SaveRenameFailed */
 };
 
 constexpr std::size_t kCount = sizeof(kStrings) / sizeof(kStrings[0]);

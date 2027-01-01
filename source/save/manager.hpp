@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace acnh_manager::save {
@@ -46,13 +47,16 @@ std::vector<RestorePoint> ListImportArchives(FsFileSystem &sd,
                                              std::string *error);
 bool DeleteArchive(FsFileSystem &sd, const std::string &path,
                    std::string *error);
+bool RenameArchive(FsFileSystem &sd, const std::string &path,
+                   std::string_view requested_name,
+                   const std::vector<RestorePoint> &archives,
+                   std::size_t selected, std::string *error);
 
 /* Validate, optionally create a timestamped restore point, then replace the
    ACNH Device Save through the official save-data filesystem.  This is the
    deliberate non-transactional JKSV-style operation: an interruption may
    leave the save incomplete and the user chooses a restore point or file. */
-OperationResult ImportArchive(FsFileSystem &sd, const std::string &archive,
-                              bool create_restore_point);
+OperationResult ImportArchive(FsFileSystem &sd, const std::string &archive);
 
 bool EnsureSaveDirectories(FsFileSystem &sd, std::string *error);
 

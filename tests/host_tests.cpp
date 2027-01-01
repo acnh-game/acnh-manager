@@ -20,6 +20,7 @@
 #include <vector>
 
 #include <zstd.h>
+#include <zlib.h>
 
 #include <atomic>
 #include <chrono>
@@ -52,7 +53,10 @@
 #include "net/save_upload_page.hpp"
 #include "save/archive_rules.hpp"
 #include "save/archive_metadata.hpp"
+#include "save/acnh_codec.hpp"
 #include "save/cbor.hpp"
+#include "save/villager_templates.hpp"
+#include "save/villagers.hpp"
 #include "save/zip_reader.hpp"
 #include "util/json.hpp"
 #include "util/size_text.hpp"
@@ -348,6 +352,28 @@ void TestSaveArchiveMetadata() {
           "\"source\":\"browser\"}");
     CHECK(acnh_manager::save::IncomingArchiveComment("", "2026-12-30T06:21:04Z",
                                                      received, "browser").empty());
+
+    std::string normalized;
+    std::string rename_error;
+    CHECK(acnh_manager::save::NormalizeArchiveDisplayName(
+        "  无忧岛·冬日存档  ", &normalized, &rename_error));
+    CHECK(normalized == "无忧岛·冬日存档");
+    CHECK(acnh_manager::save::NormalizeArchiveDisplayName(
+        "   ", &normalized, &rename_error) && normalized.empty());
+    CHECK(!acnh_manager::save::NormalizeArchiveDisplayName(
+        std::string(151, 'a'), &normalized, &rename_error));
+    CHECK(rename_error.find("150") != std::string::npos);
+    std::string renamed_comment;
+    CHECK(acnh_manager::save::UpdateArchiveCommentName(
+        "{\"schemaVersion\":1,\"kind\":\"automatic-backup\",\"source\":\"manager\"}",
+        "冬日存档", &renamed_comment, &rename_error));
+    CHECK(renamed_comment.find("\"kind\":\"automatic-backup\"") !=
+          std::string::npos);
+    CHECK(renamed_comment.find("\"originalName\":\"冬日存档\"") !=
+          std::string::npos);
+    CHECK(acnh_manager::save::UpdateArchiveCommentName(
+        renamed_comment, "", &renamed_comment, &rename_error));
+    CHECK(renamed_comment.find("originalName") == std::string::npos);
 }
 
 void TestSaveUploadPage() {
@@ -2039,8 +2065,8 @@ void TestStrings() {
     /* The table size has to match the enum one-to-one, or a new string is easy to half-add. */
     /* The last enumerator doubles as the sentinel: adding a string without touching this
        line fails to build, which is exactly the reminder we want. */
-    CHECK(StringCount() == static_cast<unsigned>(StringId::SaveStateUnknown) + 1u);
-    for (unsigned i = 0; i <= static_cast<unsigned>(StringId::SaveStateUnknown); ++i) {
+    CHECK(StringCount() == static_cast<unsigned>(StringId::SaveRenameFailed) + 1u);
+    for (unsigned i = 0; i <= static_cast<unsigned>(StringId::SaveRenameFailed); ++i) {
         const auto id = static_cast<StringId>(i);
         CHECK(Text(id, Language::ZhHans) != nullptr);
         CHECK(Text(id, Language::English) != nullptr);
@@ -4000,6 +4026,143 @@ void TestBuildMetaRecordBlob() {
     CHECK(!error.empty());
 }
 
+void TestVillagerOfflineModel() {
+    namespace v = acnh_manager::save::villagers;
+    std::vector<std::uint8_t> main(v::kMainSize, 0);
+    std::vector<std::uint8_t> animal_a(v::kAnimalSize, 0x11);
+    std::vector<std::uint8_t> animal_b(v::kAnimalSize, 0x22);
+    std::vector<std::uint8_t> house_a(v::kHouseSize, 0x33);
+    std::vector<std::uint8_t> house_b(v::kHouseSize, 0x44);
+
+    animal_a[0] = 1; animal_a[1] = 2; animal_a[2] = 3;
+    animal_b[0] = 4; animal_b[1] = 5; animal_b[2] = 6;
+    for (std::size_t slot = 0; slot < v::kCapacity; ++slot)
+        main[v::kHouseBase + slot * v::kHouseSize + v::kHouseNpc1] = 0xFF;
+    v::TemplateTable templates;
+    templates.emplace("aaa02", v::TemplatePair{animal_a.data(), house_a.data()});
+    templates.emplace("bbb05", v::TemplatePair{animal_b.data(), house_b.data()});
+
+    auto activate = [&](std::size_t slot, std::uint8_t species, std::uint8_t variant,
+                        std::size_t house_slot) {
+        const std::size_t animal = v::kAnimalBase + slot * v::kAnimalSize;
+        main[animal] = species;
+        main[animal + 1] = variant;
+        main[animal + 2] = 1;
+        const std::size_t flags = animal + 0x1267C;
+        main[flags + 5 * 2] = 1;
+        main[v::kHouseBase + house_slot * v::kHouseSize + v::kHouseNpc1] =
+            static_cast<std::uint8_t>(slot);
+    };
+    activate(0, 1, 2, 2);
+    activate(1, 4, 5, 1);
+
+    auto listed = v::ListResidents(main, templates);
+    CHECK(listed.ok);
+    CHECK(listed.residents.size() == 2);
+    CHECK(listed.residents[0].internal_id == "aaa02");
+    CHECK(listed.residents[1].internal_id == "bbb05");
+
+    /* Empty capacity slots are never replacement sources. */
+    auto empty = v::ReplaceBatch(main, templates,
+                                 {{2, "", "aaa02"}});
+    CHECK(!empty.ok);
+
+    /* Swapping two residents is valid because the final set stays unique. */
+    auto swapped = v::ReplaceBatch(
+        main, templates,
+        {{0, "aaa02", "bbb05"}, {1, "bbb05", "aaa02"}});
+    CHECK(swapped.ok);
+    CHECK(swapped.bytes[v::kAnimalBase] == 4);
+    CHECK(swapped.bytes[v::kAnimalBase + v::kAnimalSize] == 1);
+    CHECK(swapped.bytes[v::kHouseBase + 2 * v::kHouseSize] == 0x44);
+    CHECK(swapped.bytes[v::kHouseBase + 2 * v::kHouseSize + v::kHouseNpc1] == 0);
+
+    /* A single replacement to an animal already staying on the island is refused. */
+    auto duplicate = v::ReplaceBatch(main, templates,
+                                     {{0, "aaa02", "bbb05"}});
+    CHECK(!duplicate.ok);
+
+    /* Transitional residents are omitted and cannot be modified. */
+    main[v::kAnimalBase + 0x1267C + 0x18 * 2] = 1;
+    listed = v::ListResidents(main, templates);
+    CHECK(listed.ok && listed.residents.size() == 1);
+    CHECK(!v::ReplaceBatch(main, templates, {{0, "aaa02", "bbb05"}}).ok);
+}
+
+void TestAcnhMainCodec() {
+    namespace a = acnh_manager::save::acnh;
+    const std::uint8_t aes_key[16] = {
+        0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,
+        0x08,0x09,0x0A,0x0B,0x0C,0x0D,0x0E,0x0F};
+    const std::uint8_t aes_in[16] = {
+        0x00,0x11,0x22,0x33,0x44,0x55,0x66,0x77,
+        0x88,0x99,0xAA,0xBB,0xCC,0xDD,0xEE,0xFF};
+    const std::uint8_t aes_expected[16] = {
+        0x69,0xC4,0xE0,0xD8,0x6A,0x7B,0x04,0x30,
+        0xD8,0xCD,0xB7,0x80,0x70,0xB4,0xC5,0x5A};
+    std::array<std::uint8_t, 16> aes_out{};
+    a::Aes128Block(aes_key, aes_in, aes_out.data());
+    CHECK(std::equal(aes_out.begin(), aes_out.end(), aes_expected));
+    CHECK(a::Murmur3(nullptr, 0) == 0);
+    std::vector<std::uint8_t> main(0x9B0E90, 0);
+    CHECK(a::UpdateMainHashes(&main, nullptr));
+    CHECK(main[0x110] != 0 || main[0x111] != 0 || main[0x112] != 0 || main[0x113] != 0);
+
+    a::MainPair pair{};
+    pair.header.assign(0x300, 0);
+    pair.header[0] = 0x02; pair.header[1] = 0x00; pair.header[2] = 0x0A; pair.header[3] = 0x00;
+    pair.header[4] = 0x28; pair.header[5] = 0x00; pair.header[6] = 0x0A; pair.header[7] = 0x00;
+    pair.header[0x0E] = 34;
+    pair.data = main;
+    CHECK(a::EncryptMain(&pair, 1234567, nullptr));
+    CHECK(pair.data != main);
+    CHECK(a::DecryptMain(&pair, nullptr));
+    CHECK(pair.data == main);
+}
+
+void TestVillagerTemplates() {
+    namespace t = acnh_manager::save::templates;
+    std::vector<std::uint8_t> animal(0x13230, 0x5A);
+    std::vector<std::uint8_t> house(0x12E8, 0xA5);
+    std::vector<std::uint8_t> ca(animal.size()), ch(house.size());
+    uLongf cas = ca.size(), chs = ch.size();
+    CHECK(compress(ca.data(), &cas, animal.data(), animal.size()) == Z_OK);
+    CHECK(compress(ch.data(), &chs, house.data(), house.size()) == Z_OK);
+    ca.resize(cas); ch.resize(chs);
+    const std::size_t index_end = 8 + 17;
+    std::vector<std::uint8_t> pack = {'A','V','T','1', 1,0,0,0};
+    const char id[] = "brd03";
+    pack.insert(pack.end(), id, id + 5);
+    const std::uint16_t av = static_cast<std::uint16_t>(ca.size());
+    const std::uint16_t hv = static_cast<std::uint16_t>(ch.size());
+    pack.push_back(av & 0xFF); pack.push_back(av >> 8);
+    pack.push_back(hv & 0xFF); pack.push_back(hv >> 8);
+    for (std::uint32_t value : {static_cast<std::uint32_t>(index_end),
+                                static_cast<std::uint32_t>(index_end + ca.size())}) {
+        for (int i = 0; i < 4; ++i) pack.push_back((value >> (8 * i)) & 0xFF);
+    }
+    pack.insert(pack.end(), ca.begin(), ca.end());
+    pack.insert(pack.end(), ch.begin(), ch.end());
+    t::Pair decoded{};
+    std::string error;
+    /* A one-entry synthetic pack is intentionally below the production count and is rejected. */
+    CHECK(!t::Decode(pack.data(), pack.size(), "brd03", &decoded, &error));
+    CHECK(error.find("index") != std::string::npos);
+
+    std::ifstream bank("../data/villager_templates.bin", std::ios::binary);
+    CHECK(bank.good());
+    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(bank)),
+                                    std::istreambuf_iterator<char>());
+    std::vector<std::string> ids;
+    CHECK(t::Ids(bytes.data(), bytes.size(), &ids, &error));
+    CHECK(ids.size() == 417);
+    CHECK(std::find(ids.begin(), ids.end(), "brd03") != ids.end());
+    CHECK(std::find(ids.begin(), ids.end(), "squ20") != ids.end());
+    CHECK(t::Decode(bytes.data(), bytes.size(), "brd03", &decoded, &error));
+    CHECK(decoded.animal.size() == 0x13230);
+    CHECK(decoded.house.size() == 0x12E8);
+}
+
 int main() {
     TestSaveArchiveRules();
     TestSaveArchiveMetadata();
@@ -4061,6 +4224,9 @@ int main() {
     TestRangeProbe();
     TestNczDecode();
     TestTextWrap();
+    TestVillagerOfflineModel();
+    TestVillagerTemplates();
+    TestAcnhMainCodec();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

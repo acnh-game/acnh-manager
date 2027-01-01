@@ -14,6 +14,7 @@
 #include <zlib.h>
 
 #include "env/detect.hpp"
+#include "save/archive_metadata.hpp"
 #include "save/archive_rules.hpp"
 #include "save/zip_reader.hpp"
 #include "util/fs_path.hpp"
@@ -889,9 +890,10 @@ std::vector<RestorePoint> ListArchiveDirectory(FsFileSystem &sd,
                 RestorePoint point{};
                 point.name = std::string(directory) + "/" + name;
                 point.bytes = static_cast<std::uint64_t>(entries[i].file_size);
-                if (std::string_view(directory) == kImportRoot) {
-                    ReadArchiveCommentMetadata(sd, point.name, &point);
-                } else if (name.size() >= 16 && name[8] == 'T' && name[15] == 'Z') {
+                ReadArchiveCommentMetadata(sd, point.name, &point);
+                if (point.received_unix <= 0 &&
+                    std::string_view(directory) == kSaveRoot &&
+                    name.size() >= 16 && name[8] == 'T' && name[15] == 'Z') {
                     const std::string utc =
                         name.substr(0, 4) + "-" + name.substr(4, 2) + "-" +
                         name.substr(6, 2) + "T" + name.substr(9, 2) + ":" +
@@ -948,8 +950,113 @@ bool DeleteArchive(FsFileSystem &sd, const std::string &path,
     return R_SUCCEEDED(rc);
 }
 
-OperationResult ImportArchive(FsFileSystem &sd, const std::string &archive,
-                              bool create_restore_point) {
+bool RenameArchive(FsFileSystem &sd, const std::string &path,
+                   std::string_view requested_name,
+                   const std::vector<RestorePoint> &archives,
+                   std::size_t selected, std::string *error) {
+    const std::string backups = std::string(kSaveRoot) + "/";
+    const std::string imports = std::string(kImportRoot) + "/";
+    const bool in_backups = path.rfind(backups, 0) == 0;
+    const bool in_imports = path.rfind(imports, 0) == 0;
+    const std::size_t filename_start = in_backups
+        ? backups.size() : in_imports ? imports.size() : std::string::npos;
+    if (filename_start == std::string::npos ||
+        path.find('/', filename_start) != std::string::npos ||
+        !(path.size() > filename_start + 4) ||
+        path.compare(path.size() - 4, 4, ".zip") != 0) {
+        if (error != nullptr) *error = "invalid managed archive path";
+        return false;
+    }
+    if (selected >= archives.size() || archives[selected].name != path) {
+        if (error != nullptr) *error = "selected archive is no longer current";
+        return false;
+    }
+    std::string normalized;
+    if (!NormalizeArchiveDisplayName(requested_name, &normalized, error))
+        return false;
+    if (!normalized.empty()) {
+        for (std::size_t i = 0; i < archives.size(); ++i) {
+            if (i != selected && archives[i].display_name == normalized) {
+                if (error != nullptr) *error = "an archive with this name already exists";
+                return false;
+            }
+        }
+    }
+
+    const auto read_comment = [&](const std::string &source_path,
+                                  std::string *comment, std::string *read_error) {
+        const util::FsPath file_path(source_path);
+        FsFile file{};
+        Result open = fsFsOpenFile(&sd, file_path.c_str(), FsOpenMode_Read, &file);
+        if (R_FAILED(open)) {
+            if (read_error != nullptr) *read_error = RcText("open archive comment", open);
+            return false;
+        }
+        s64 raw_size = 0;
+        Result rc = fsFileGetSize(&file, &raw_size);
+        if (R_FAILED(rc) || raw_size < 22) {
+            fsFileClose(&file);
+            if (read_error != nullptr) *read_error = "archive metadata target is invalid";
+            return false;
+        }
+        const std::uint64_t size = static_cast<std::uint64_t>(raw_size);
+        const std::size_t tail_size = static_cast<std::size_t>(
+            std::min<std::uint64_t>(size, 65557));
+        std::vector<unsigned char> tail(tail_size);
+        if (!ReadAt(file, size - tail_size, tail.data(), tail.size())) {
+            fsFileClose(&file);
+            if (read_error != nullptr) *read_error = "could not read archive directory";
+            return false;
+        }
+        fsFileClose(&file);
+        comment->clear();
+        for (std::size_t i = tail.size() >= 22 ? tail.size() - 22 + 1 : 0;
+             i-- > 0;) {
+            const std::uint32_t signature =
+                static_cast<std::uint32_t>(tail[i]) |
+                (static_cast<std::uint32_t>(tail[i + 1]) << 8) |
+                (static_cast<std::uint32_t>(tail[i + 2]) << 16) |
+                (static_cast<std::uint32_t>(tail[i + 3]) << 24);
+            const std::size_t length =
+                static_cast<std::size_t>(tail[i + 20] | (tail[i + 21] << 8));
+            if (signature == kEndSig && i + 22 + length == tail.size()) {
+                comment->assign(
+                    reinterpret_cast<const char *>(tail.data() + i + 22), length);
+                return true;
+            }
+        }
+        if (read_error != nullptr) *read_error = "archive end record is missing";
+        return false;
+    };
+
+    std::string existing_comment;
+    if (!read_comment(path, &existing_comment, error)) return false;
+    std::string updated_comment;
+    if (!UpdateArchiveCommentName(existing_comment, normalized,
+                                  &updated_comment, error)) {
+        return false;
+    }
+
+    /* Only the EOCD tail carries the display name. Rewriting that tail keeps the
+       operation independent of archive size; copying or inflating a 20+ MiB
+       backup merely to rename its label would block the UI for seconds. */
+    if (!SetArchiveComment(sd, path, updated_comment, error)) return false;
+    std::string verify_comment;
+    if (!read_comment(path, &verify_comment, error) ||
+        verify_comment != updated_comment) {
+        if (error != nullptr && error->empty())
+            *error = "renamed archive comment did not read back identically";
+        return false;
+    }
+    const Result rc = fsFsCommit(&sd);
+    if (R_FAILED(rc)) {
+        if (error != nullptr) *error = RcText("commit renamed archive", rc);
+        return false;
+    }
+    return true;
+}
+
+OperationResult ImportArchive(FsFileSystem &sd, const std::string &archive) {
     OperationResult result{};
     result.path = archive;
     std::string error;
@@ -963,14 +1070,12 @@ OperationResult ImportArchive(FsFileSystem &sd, const std::string &archive,
         result.error = valid.error;
         return result;
     }
-    if (create_restore_point) {
-        OperationResult backup = BackupCurrent(sd, kSaveRoot);
-        if (!backup.ok) {
-            result.error = "backup failed: " + backup.error;
-            return result;
-        }
-        result.files = backup.files;
+    OperationResult backup = BackupCurrent(sd, kSaveRoot);
+    if (!backup.ok) {
+        result.error = "mandatory backup failed: " + backup.error;
+        return result;
     }
+    result.files = backup.files;
     NamedFileReader source(sd, archive);
     if (!source.Open(&result.error)) return result;
     FsSaveDataAttribute attr = AcnhAttribute();

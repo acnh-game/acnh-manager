@@ -1972,6 +1972,30 @@ void App::HandleKeys(u32 down) {
                         m_save_backup_enabled = true;
                         m_save_screen = SaveScreen::Confirm;
                     }
+                } else if ((down & HidNpadButton_X) != 0 &&
+                           m_save_selected < m_save_archives.size()) {
+                    const auto &archive = m_save_archives[m_save_selected];
+                    std::string requested_name;
+                    std::string keyboard_error;
+                    if (!util::AskForLine(
+                            archive.display_name,
+                            Tr(i18n::StringId::SaveRenameHint),
+                            &requested_name, &keyboard_error, 300, true, true)) {
+                        Trace("save rename: keyboard dismissed or unavailable: %s",
+                              keyboard_error.c_str());
+                    } else {
+                        StopSaveServices();
+                        std::string rename_error;
+                        m_save_result_rename = true;
+                        m_save_result_delete = false;
+                        m_save_result_ok = save::RenameArchive(
+                            *m_sd, archive.name, requested_name,
+                            m_save_archives, m_save_selected, &rename_error);
+                        m_save_message =
+                            m_save_result_ok ? std::string() : rename_error;
+                        RefreshSaveArchives();
+                        m_save_screen = SaveScreen::Result;
+                    }
                 } else if ((down & HidNpadButton_Y) != 0 &&
                            m_save_selected < m_save_archives.size()) {
                     StopSaveServices();
@@ -4074,6 +4098,7 @@ void App::OpenSaveImport() {
     m_save_rpc.SetLog(m_log);
     m_save_backup_enabled = true;
     m_save_result_delete = false;
+    m_save_result_rename = false;
     m_save_work_pending = false;
     m_save_message = error;
     m_save_game_running = false;
@@ -4130,15 +4155,14 @@ void App::RunSelectedSaveImport() {
     m_save_work_pending = false;
     StopSaveServices();
     m_save_work_archive = m_save_archives[m_save_selected].name;
-    m_save_work_backup = m_save_backup_enabled;
+    m_save_work_backup = true;
     Trace("save import: begin archive=%s restore_point=%d",
-          m_save_work_archive.c_str(), m_save_work_backup ? 1 : 0);
+          m_save_work_archive.c_str(), 1);
     m_save_work_done.store(false, std::memory_order_release);
     m_save_work_started = true;
     const std::string archive = m_save_work_archive;
-    const bool backup = m_save_work_backup;
-    m_save_worker = std::thread([this, archive, backup] {
-        m_save_work_result = save::ImportArchive(*m_sd, archive, backup);
+    m_save_worker = std::thread([this, archive] {
+        m_save_work_result = save::ImportArchive(*m_sd, archive);
         m_save_work_done.store(true, std::memory_order_release);
     });
 }
@@ -4154,6 +4178,7 @@ void App::PollSaveImportWorker() {
     m_save_result_delete = false;
     m_save_result_ok = result.ok;
     m_save_message = result.ok ? std::string() : result.error;
+    if (result.ok) m_save_rpc.InvalidateSaveState();
     m_save_screen = SaveScreen::Result;
     if (m_log != nullptr) {
         char line[384]{};
@@ -4189,6 +4214,35 @@ void App::RenderSaveImport(Surface surface) {
     m_font.Draw(surface, kMargin + 30, top + 24, kFontHeading + 6, kText,
                 Tr(i18n::StringId::SaveManagerTitle));
     int body = top + 88;
+
+    if (m_save_screen == SaveScreen::List) {
+        const save::VillagerJobView job = m_save_rpc.ResidentJob();
+        if (!job.job_id.empty()) {
+            i18n::StringId status = i18n::StringId::ResidentJobPreparing;
+            Color fill{0xDF, 0xF2, 0xEB, 0xFF};
+            if (job.phase == "backing_up") {
+                status = i18n::StringId::ResidentJobBackingUp;
+            } else if (job.phase == "committing") {
+                status = i18n::StringId::ResidentJobWriting;
+                fill = kWarnTint;
+            } else if (job.phase == "succeeded") {
+                status = i18n::StringId::ResidentJobFinished;
+                fill = Color{0xDF, 0xF2, 0xEB, 0xFF};
+            } else if (job.phase == "rejected" ||
+                       job.phase == "failed_before_commit") {
+                status = i18n::StringId::ResidentJobStopped;
+                fill = kWarnTint;
+            } else if (job.phase == "outcome_unknown") {
+                status = i18n::StringId::ResidentJobUnknown;
+                fill = kWarnTint;
+            }
+            FillRoundedRect(surface, kMargin + 22, body - 12, width - 44, 50, 14,
+                            fill);
+            m_font.Draw(surface, kMargin + 38, body + 3, kFontBody, kText,
+                        Tr(status));
+            body += 62;
+        }
+    }
 
     if (m_save_screen == SaveScreen::List) {
         const bool show_browser_address = m_http_server.Listening();
@@ -4350,7 +4404,10 @@ void App::RenderSaveImport(Surface surface) {
     }
 
     if (m_save_screen == SaveScreen::Result) {
-        const i18n::StringId result_title = m_save_result_delete
+        const i18n::StringId result_title = m_save_result_rename
+            ? (m_save_result_ok ? i18n::StringId::SaveRenameSuccess
+                                : i18n::StringId::SaveRenameFailed)
+            : m_save_result_delete
             ? (m_save_result_ok ? i18n::StringId::SaveDeleteSuccess
                                 : i18n::StringId::SaveDeleteFailed)
             : (m_save_result_ok ? i18n::StringId::SaveSuccess
@@ -4358,7 +4415,8 @@ void App::RenderSaveImport(Surface surface) {
         m_font.Draw(surface, kMargin + 30, body + 20, kFontTitle,
                     m_save_result_ok ? kGood : kBad,
                     Tr(result_title));
-        if (m_save_result_ok && !m_save_result_delete) {
+        if (m_save_result_ok && !m_save_result_delete &&
+            !m_save_result_rename) {
             m_font.Draw(surface, kMargin + 30, body + 80, kFontBody, kText,
                         Tr(i18n::StringId::SaveRestart));
         } else if (!m_save_result_ok) {
@@ -4416,34 +4474,8 @@ void App::RenderSaveImport(Surface surface) {
     m_font.Draw(surface, kMargin + 30, body + 42, kFontBody, kSubtle,
                 util::FormatSize(archive.bytes));
     if (m_save_screen == SaveScreen::Confirm) {
-        constexpr int kTrackWidth = 68;
-        constexpr int kTrackHeight = 36;
-        constexpr int kKnob = 28;
-        const char *backup_label = Tr(i18n::StringId::SaveBackupOption);
-        const int backup_width = m_font.Measure(backup_label, kFontBody);
-        const int track_x = kMargin + width - 30 - kTrackWidth;
-        const int track_y = body + 3;
-        const int label_x = track_x - 18 - backup_width;
-        const int key_x = label_x - 26;
-        DrawKeyBadge(surface, m_font, key_x, body + kTrackHeight / 2, 14,
-                     "X", kSubtle, kBorder);
-        m_font.Draw(surface, label_x, body + 8, kFontBody, kText, backup_label);
-        FillRoundedRect(surface, track_x, track_y, kTrackWidth, kTrackHeight,
-                        kTrackHeight / 2,
-                        m_save_backup_enabled ? kHeader : kBorder);
-        const int knob_x = m_save_backup_enabled
-            ? track_x + kTrackWidth - kKnob - 4
-            : track_x + 4;
-        FillRoundedRect(surface, knob_x, track_y + 4, kKnob, kKnob,
-                        kKnob / 2, kOnHeader);
-        m_actions.push_back({kActionSaveToggle,
-                             Rect{key_x - 22, body - 8,
-                                  track_x + kTrackWidth - key_x + 44, 52},
-                             true, true});
-        if (!m_save_backup_enabled) {
-            m_font.Draw(surface, kMargin + 30, body + 82, kFontBody, kWarn,
-                        Tr(i18n::StringId::SaveNoBackup));
-        }
+        m_font.Draw(surface, kMargin + 30, body + 82, kFontBody, kGood,
+                    Tr(i18n::StringId::SaveBackupWill));
         constexpr int kButtonWidth = 360;
         constexpr int kButtonHeight = 68;
         const int bx = kMargin + (width - kButtonWidth) / 2;
@@ -4464,13 +4496,8 @@ void App::RenderSaveImport(Surface surface) {
                     Tr(i18n::StringId::SaveFinalTitle));
         m_font.Draw(surface, kMargin + 30, body + 172, kFontBody, kText,
                     Tr(i18n::StringId::SaveFinalBody));
-        if (m_save_backup_enabled) {
-            m_font.Draw(surface, kMargin + 30, body + 224, kFontBody, kGood,
-                        Tr(i18n::StringId::SaveBackupWill));
-        } else {
-            m_font.Draw(surface, kMargin + 30, body + 224, kFontBody, kWarn,
-                        Tr(i18n::StringId::SaveNoBackup));
-        }
+        m_font.Draw(surface, kMargin + 30, body + 224, kFontBody, kGood,
+                    Tr(i18n::StringId::SaveBackupWill));
         constexpr int kButtonWidth = 360;
         constexpr int kButtonHeight = 68;
         const int bx = kMargin + (width - kButtonWidth) / 2;

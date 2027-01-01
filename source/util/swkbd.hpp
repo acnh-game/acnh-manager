@@ -16,6 +16,7 @@ namespace acnh_manager::util {
    player cancels or the keyboard cannot be shown at all -- `error` then says which, in English, for
    the log. */
 bool AskForLine(const std::string &initial, const std::string &hint, std::string *out,
-                std::string *error);
+                std::string *error, std::size_t max_utf16_units = 1024,
+                bool allow_empty = false, bool multilingual = false);
 
 }  // namespace acnh_manager::util

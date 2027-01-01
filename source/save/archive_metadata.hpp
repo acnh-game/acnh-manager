@@ -16,5 +16,10 @@ std::string IncomingArchiveComment(std::string_view original_name,
                                    std::string_view received_at,
                                    std::int64_t received_unix,
                                    std::string_view source);
+bool NormalizeArchiveDisplayName(std::string_view input, std::string *normalized,
+                                 std::string *error);
+bool UpdateArchiveCommentName(std::string_view existing_comment,
+                              std::string_view normalized_name,
+                              std::string *updated_comment, std::string *error);
 
 }  // namespace acnh_manager::save

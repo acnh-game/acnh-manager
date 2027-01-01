@@ -2,6 +2,8 @@
 
 #include <switch.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
 
 namespace acnh_manager::util {
@@ -20,8 +22,10 @@ constexpr std::size_t kMaxLine = 1024;
 }  // namespace
 
 bool AskForLine(const std::string &initial, const std::string &hint, std::string *out,
-                std::string *error) {
+                std::string *error, std::size_t max_utf16_units,
+                bool allow_empty, bool multilingual) {
     out->clear();
+    if (max_utf16_units > kMaxLine) max_utf16_units = kMaxLine;
     SwkbdConfig kbd{};
     Result rc = swkbdCreate(&kbd, 0);
     if (R_FAILED(rc)) {
@@ -29,7 +33,38 @@ bool AskForLine(const std::string &initial, const std::string &hint, std::string
         return false;
     }
     swkbdConfigMakePresetDefault(&kbd);
-    swkbdConfigSetStringLenMax(&kbd, kMaxLine);
+    if (multilingual) {
+        /* PresetDefault is fixed to QWERTY. Normal alone still tends to open
+           the Latin keyboard first, so CJK system languages must select their
+           explicit SwkbdType to expose the console's input method. */
+        SwkbdType type = SwkbdType_Normal;
+        if (R_SUCCEEDED(setInitialize())) {
+            std::uint64_t code = 0;
+            SetLanguage language = SetLanguage_ENUS;
+            if (R_SUCCEEDED(setGetSystemLanguage(&code)) &&
+                R_SUCCEEDED(setMakeLanguage(code, &language))) {
+                switch (language) {
+                    case SetLanguage_ZHCN:
+                    case SetLanguage_ZHHANS:
+                        type = SwkbdType_ZhHans;
+                        break;
+                    case SetLanguage_ZHTW:
+                    case SetLanguage_ZHHANT:
+                        type = SwkbdType_ZhHant;
+                        break;
+                    case SetLanguage_KO:
+                        type = SwkbdType_Korean;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            setExit();
+        }
+        swkbdConfigSetType(&kbd, type);
+    }
+    swkbdConfigSetStringLenMax(&kbd,
+        static_cast<s32>(std::max<std::size_t>(1, max_utf16_units)));
     if (!initial.empty()) {
         swkbdConfigSetInitialText(&kbd, initial.c_str());
     }
@@ -46,7 +81,7 @@ bool AskForLine(const std::string &initial, const std::string &hint, std::string
         return false;
     }
     *out = line;
-    if (out->empty()) {
+    if (out->empty() && !allow_empty) {
         *error = "the address was left empty";
         return false;
     }

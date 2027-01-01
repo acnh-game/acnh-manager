@@ -196,11 +196,39 @@ void RpcServer::Trace(const char *format, ...) {
     m_log->Line("save rpc: %s", text);
 }
 
+void RpcServer::ObserveResidentJob() {
+    const VillagerJobView job = m_villagers.Current();
+    if (job.phase != "succeeded" || job.job_id.empty()) return;
+    bool newly_counted = false;
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        if (m_counted_resident_job != job.job_id) {
+            m_counted_resident_job = job.job_id;
+            ++m_save_generation;
+            newly_counted = true;
+        }
+    }
+    if (newly_counted) m_villagers.InvalidateCache();
+}
+
 bool RpcServer::Start(FsFileSystem &sd, std::string *error) {
     if (m_running.load()) return true;
     if (!ReadAgentLinkKey(sd, &m_link_key, error)) {
         Trace("not started: %s", error != nullptr ? error->c_str() : "credential unavailable");
         return false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        if (m_instance_id.empty()) {
+            std::uint64_t high = 0, low = 0;
+            randomGet(&high, sizeof(high));
+            randomGet(&low, sizeof(low));
+            char id[40]{};
+            std::snprintf(id, sizeof(id), "mgr-%016llx%016llx",
+                          static_cast<unsigned long long>(high),
+                          static_cast<unsigned long long>(low));
+            m_instance_id = id;
+        }
     }
     m_fs = &sd;
     m_completed.store(0);
@@ -301,12 +329,17 @@ void RpcServer::Run() {
             std::string parse_error;
             if (!DecodeCbor(reinterpret_cast<const unsigned char *>(frame.data() + kFrameHeader),
                             frame.size() - kFrameHeader, &request, &parse_error)) {
+                Trace("rpc cbor decode rejected method? error=%s bytes=%u",
+                      parse_error.c_str(), static_cast<unsigned>(length));
                 break;
             }
             const Cbor *method_value = request.Find("method");
             const Cbor *params = request.Find("params");
             if (method_value == nullptr || method_value->type != Cbor::Type::Text ||
-                params == nullptr || params->type != Cbor::Type::Map) break;
+                params == nullptr || params->type != Cbor::Type::Map) {
+                Trace("rpc envelope rejected");
+                break;
+            }
             const std::string &method = method_value->bytes;
 
             bool authenticated = method == "hello" || method == "agent.info" ||
@@ -364,6 +397,8 @@ void RpcServer::Run() {
                     {"serverNonce", Cbor::Bytes(server_nonce)},
                 }));
             } else if (method == "hello" || method == "agent.info" || method == "manager.info") {
+                ObserveResidentJob();
+                const ManagerSaveState save_state = SaveState();
                 response = Success(Cbor::Map({
                     {"agentVersion", Cbor::Text(ManagerVersion())},
                     {"role", Cbor::Text("manager")},
@@ -372,13 +407,132 @@ void RpcServer::Run() {
                         Cbor::Text("manager.save.upload.begin"),
                         Cbor::Text("manager.save.upload.part"),
                         Cbor::Text("manager.save.upload.finish"),
+                        Cbor::Text("manager.villagers.list"),
+                        Cbor::Text("manager.villagers.replace"),
+                        Cbor::Text("manager.villagers.status"),
                     })},
                     {"contracts", Cbor::Map({
                         {"manager.save.upload.begin", Cbor::Uint(1)},
                         {"manager.save.upload.part", Cbor::Uint(1)},
                         {"manager.save.upload.finish", Cbor::Uint(1)},
+                        {"manager.villagers.list", Cbor::Uint(1)},
+                        {"manager.villagers.replace", Cbor::Uint(1)},
+                        {"manager.villagers.status", Cbor::Uint(1)},
                     })},
+                    {"residentEditing", Cbor::Map({
+                        {"gameVersion", Cbor::Text("3.0.3")},
+                        {"saveRevision", Cbor::Uint(34)},
+                        {"batch", Cbor::Bool(true)},
+                        {"forcedBackup", Cbor::Bool(true)},
+                    })},
+                    {"managerInstanceId", Cbor::Text(save_state.instance_id)},
+                    {"saveGeneration", Cbor::Uint(save_state.save_generation)},
                 }));
+            } else if (method == "manager.villagers.list") {
+                ObserveResidentJob();
+                const Cbor *refresh = params->Find("refresh");
+                if (refresh != nullptr && refresh->type == Cbor::Type::Bool &&
+                    refresh->boolean) {
+                    m_villagers.InvalidateCache();
+                }
+                const ManagerSaveState save_state = SaveState();
+                std::vector<villagers::Resident> residents;
+                std::vector<std::uint8_t> empty_slots;
+                std::string digest;
+                std::string error;
+                if (!m_villagers.List(&residents, &empty_slots, &digest, &error)) {
+                    response = Error("REJECTED", error);
+                } else {
+                    std::vector<Cbor> values;
+                    values.reserve(residents.size());
+                    for (const villagers::Resident &resident : residents) {
+                        values.push_back(Cbor::Map({
+                            {"slot", Cbor::Uint(resident.slot)},
+                            {"internalId", Cbor::Text(resident.internal_id)},
+                        }));
+                    }
+                    std::vector<Cbor> empty_values;
+                    empty_values.reserve(empty_slots.size());
+                    for (const std::uint8_t slot : empty_slots)
+                        empty_values.push_back(Cbor::Uint(slot));
+                    response = Success(Cbor::Map({
+                        {"saveDigest", Cbor::Text(digest)},
+                        {"residents", Cbor::Array(std::move(values))},
+                        {"capacity", Cbor::Uint(villagers::kCapacity)},
+                        {"emptySlots", Cbor::Array(std::move(empty_values))},
+                        {"managerInstanceId", Cbor::Text(save_state.instance_id)},
+                        {"saveGeneration", Cbor::Uint(save_state.save_generation)},
+                    }));
+                }
+            } else if (method == "manager.villagers.replace") {
+                Trace("villager replace request received");
+                const Cbor *request = params->Find("requestId");
+                const Cbor *digest = params->Find("saveDigest");
+                const Cbor *changes = params->Find("changes");
+                if (request == nullptr || request->type != Cbor::Type::Text ||
+                    request->bytes.empty() || request->bytes.size() > 128 ||
+                    digest == nullptr || digest->type != Cbor::Type::Text ||
+                    digest->bytes.size() != 64 || changes == nullptr ||
+                    changes->type != Cbor::Type::Array || changes->array.empty() ||
+                    changes->array.size() > villagers::kCapacity) {
+                    response = Error("BAD_REQUEST", "invalid resident replacement batch");
+                } else {
+                    std::vector<villagers::Replacement> parsed;
+                    bool valid = true;
+                    for (const Cbor &value : changes->array) {
+                        const Cbor *slot = value.Find("slot");
+                        const Cbor *expected = value.Find("expectedInternalId");
+                        const Cbor *target = value.Find("targetInternalId");
+                        if (slot == nullptr || slot->type != Cbor::Type::Uint ||
+                            slot->uint >= villagers::kCapacity ||
+                            expected == nullptr || expected->type != Cbor::Type::Text ||
+                            expected->bytes.size() != 5 ||
+                            target == nullptr || target->type != Cbor::Type::Text ||
+                            target->bytes.size() != 5) {
+                            valid = false;
+                            break;
+                        }
+                        parsed.push_back({
+                            static_cast<std::uint8_t>(slot->uint),
+                            expected->bytes,
+                            target->bytes,
+                        });
+                    }
+                    VillagerJobView accepted{};
+                    std::string error;
+                    if (!valid ||
+                        !m_villagers.Start(*m_fs, request->bytes, digest->bytes,
+                                           parsed, &accepted, &error)) {
+                        const std::string detail =
+                            valid ? error : "invalid replacement entry";
+                        Trace("villager replace rejected: %s", detail.c_str());
+                        response = Error("REJECTED", detail);
+                    } else {
+                        Trace("villager replace accepted job=%s count=%zu",
+                              accepted.job_id.c_str(), parsed.size());
+                        response = Success(Cbor::Map({
+                            {"jobId", Cbor::Text(accepted.job_id)},
+                            {"phase", Cbor::Text(accepted.phase)},
+                            {"error", Cbor::Text(accepted.error)},
+                        }));
+                    }
+                }
+            } else if (method == "manager.villagers.status") {
+                const Cbor *job = params->Find("jobId");
+                VillagerJobView status{};
+                std::string error;
+                if (job == nullptr || job->type != Cbor::Type::Text ||
+                    !m_villagers.Status(job->bytes, &status, &error)) {
+                    response = Error("NOT_FOUND", job == nullptr ? "jobId is required" : error);
+                } else {
+                    ObserveResidentJob();
+                    response = Success(Cbor::Map({
+                        {"jobId", Cbor::Text(status.job_id)},
+                        {"phase", Cbor::Text(status.phase)},
+                        {"error", Cbor::Text(status.error)},
+                        {"active", Cbor::Bool(status.active)},
+                    }));
+                }
             } else if (method == "manager.save.upload.begin") {
                 const Cbor *size = params->Find("size");
                 if (size == nullptr || size->type != Cbor::Type::Uint ||

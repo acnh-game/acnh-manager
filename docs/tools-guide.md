@@ -139,3 +139,9 @@ python3 tools/deploy-nro.py
 主机显示确认页时按 `A` 开始安装,脚本会一直供片段到主机报告 `done`/`failed`。`--task <id>` 用来接上一个
 **已经在进行**的任务(页面刷新后就是这么接着喂的,id 在 `/status.json` 里)—— 调试中断/续传时很有用。
 标准库实现;主机没开安装页时它会直接报"主机没有回答",而不是一直重试。
+
+## build-villager-templates.py — 生成内嵌居民模板包
+
+`python3 tools/build-villager-templates.py --nhse ../NHSE --output data/villager_templates.bin`
+从 NHSE 的 417 对动物/房屋记录生成压缩模板包；任一编号缺失、成对目录不一致或
+记录大小变化都会失败。仅在更新固定 NHSE 模板来源时运行，生成结果随 Manager 构建。

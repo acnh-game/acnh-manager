@@ -426,6 +426,15 @@ enum class StringId {
     SaveDeleteFailed,
     SaveWaitingForPhone,
     SaveStateUnknown,
+    ResidentJobPreparing,
+    ResidentJobBackingUp,
+    ResidentJobWriting,
+    ResidentJobFinished,
+    ResidentJobStopped,
+    ResidentJobUnknown,
+    SaveRenameHint,
+    SaveRenameSuccess,
+    SaveRenameFailed,
 };
 
 const char *Text(StringId id, Language language);

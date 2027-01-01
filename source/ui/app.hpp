@@ -651,6 +651,7 @@ private:
     std::string m_save_message{};
     bool m_save_result_ok{false};
     bool m_save_result_delete{false};
+    bool m_save_result_rename{false};
     bool m_save_work_pending{false};
     bool m_save_work_started{false};
     std::atomic<bool> m_save_work_done{false};

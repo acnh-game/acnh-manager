@@ -29,7 +29,10 @@ SOURCES := host_tests.cpp \
            ../source/net/save_upload_page.cpp \
            ../source/save/archive_rules.cpp \
            ../source/save/archive_metadata.cpp \
+           ../source/save/acnh_codec.cpp \
            ../source/save/cbor.cpp \
+           ../source/save/villager_templates.cpp \
+           ../source/save/villagers.cpp \
            ../source/save/zip_reader.cpp \
            ../source/util/qr_code.cpp \
            ../source/ui/settings.cpp \
