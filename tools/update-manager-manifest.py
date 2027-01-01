@@ -2,9 +2,9 @@
 """Add the ACNH-Manager self-update entry to the served release manifest.
 
 The embedded agent manifest intentionally omits this object: the NRO cannot contain a hash of
-itself.  The signed network manifests may carry it, and Update Center uses that one request for
-both Game Agent and Manager updates.  The normal release path generates the Gitee bridge and API
-manifest together in build-release-manifests.py; this helper remains for focused diagnostics.
+itself.  The signed network manifest carries it, and Update Center uses that one request for
+both Game Agent and Manager updates.  The normal release path builds the API manifest in
+build-release-manifests.py; this helper remains for focused diagnostics.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import pathlib
 from release_paths import nro_url
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-DEFAULT_MANIFEST = REPO_ROOT / "agent-manifest.json"
+DEFAULT_MANIFEST = REPO_ROOT / "packaging" / "static" / "agent-manifest.json"
 MAX_NRO_BYTES = 32 * 1024 * 1024
 
 
@@ -45,7 +45,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     version = args.version or app_version()
-    nro = args.nro or (REPO_ROOT / "packaging" / "nro" / f"acnh-manager-{version}.nro")
+    if args.nro is None:
+        raise SystemExit("error: --nro is required; release binaries are not stored in Git")
+    nro = args.nro
     url = args.url or nro_url(version)
     if not nro.is_file():
         raise SystemExit(f"error: NRO not found: {nro}")

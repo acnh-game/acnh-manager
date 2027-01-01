@@ -85,18 +85,21 @@ Switch 上的自制应用(NRO):**通用游戏安装器 + 动森 Game Agent 管�
 ## 安装与使用
 
 1. **官方 Homebrew App Store**:在相册里打开 Sphaira 等商店客户端,搜索 `ACNH-Manager`。
-   商店收录版本可能落后于本文描述的 2.5.0;升级 PR 需在版本发布后单独提交(见下方发布文档);
-2. **直接下载发布 NRO**:发布版本入库并推送后,地址为
-   `https://api.lextuo.com/acnh/releases/manager/acnh-manager-<版本>.nro`;
-   放进 `switch/ACNH-Manager/`,从相册打开。源码用户也可先运行 `./tools/build.sh`;
+   商店版本由项目发布 GitHub Release 后的更新流程同步,因此收录版本可能暂时落后于本文描述;
+2. **直接下载发布 NRO**:
+   - 正式 Release 附件:
+     `https://github.com/acnh-game/acnh-manager/releases/download/v<版本>/acnh-manager-<版本>.nro`
+   - 运行时更新源:
+     `https://api.lextuo.com/acnh/releases/manager/acnh-manager-<版本>.nro`
+
+   下载后放进 `switch/ACNH-Manager/`,从相册打开。源码用户也可先运行 `./tools/build.sh`;
 3. 首页按 `＋` 进入「游戏安装/更新」,选一种来源;
 4. 手机上传:进入「上传安装」后扫码打开页面、选择文件。**请让页面保持在前台**——锁屏或切到后台
    会被浏览器暂停,重新打开页面重选同一个文件即可从断点继续。
 
-项目源码在 Gitee:`https://gitee.com/acnh-game/acnh-manager`。从 2.4.6 起，
-运行时 Manifest 和版本化下载使用 `https://api.lextuo.com/acnh/releases/`；
-旧版 Manager 仍从 Gitee 读取同一份最新 Manifest，但会到 API 下载 Agent/Manager；
-2.4.6 及之后直接读取 API。
+项目源码在 GitHub:`https://github.com/acnh-game/acnh-manager`。正式 Manager 安装包只作为
+GitHub Release 附件发布,源码仓库不保存 Manager NRO。运行时 Manifest 与版本化下载使用
+`https://api.lextuo.com/acnh/releases/`;Gitee 不再是源码或发布渠道。
 
 ## 已知边界(明确不做)
 
@@ -120,8 +123,9 @@ Switch 上的自制应用(NRO):**通用游戏安装器 + 动森 Game Agent 管�
 python3 tools/deploy-nro.py
 ```
 
-产物为 `acnh-manager.nro`;正式发布经官方 Homebrew App Store,打包、上架与托管地址见
-`docs/release-process.md`(发行流程)与 `docs/store-listing.md`(条目元数据)。
+开发构建产物为 `acnh-manager.nro`。正式发布的 NRO 只进入 GitHub Release 与签名的 API 运行时
+源,不提交进仓库;更新、上架与托管地址见 `docs/release-process.md`(发行流程)与
+`docs/store-listing.md`(条目元数据)。
 
 ## 文档
 

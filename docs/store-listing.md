@@ -7,7 +7,7 @@
 |---|---|---|
 | package / 目录名 | `acnh-manager` | 也决定图标 URL `packages/acnh-manager/icon.png` |
 | title | `ACNH-Manager` | 商店搜索按 title/author/description 子串匹配,玩家搜 `ACNH` 或 `manager` 都能命中 |
-| author | `acnh-game` | 与 Gitee 命名空间、NRO 内嵌作者(`Makefile` 的 `APP_AUTHOR`)保持一致 |
+| author | `acnh-game` | 与 GitHub 命名空间、NRO 内嵌作者(`Makefile` 的 `APP_AUTHOR`)保持一致 |
 | category | `tool` | 商店过滤器里的 Tools |
 | license | GPLv3 | 官方要求源码公开 |
 | url | `https://github.com/acnh-game/acnh-manager` | 商店展示的源码主页使用 GitHub |
@@ -47,24 +47,26 @@
 - [x] `packaging/listing.json` 的 details 保持冻结；changelog 只有当前 `APP_VERSION` 的一行中英文改动；
 - [x] `assets/icon.png` 与 `assets/screen.png`(横幅)都是最新设计稿;
 - [x] 截图已更新为 2.2.1 英文界面(`assets/screenshots/`,真机四张;2.2.2 至 2.5.0 沿用);
-- [x] `packaging/nro/acnh-manager-<版本>.nro` 与本次构建逐字节一致;`pkgbuild.json` 的 update
-      资产指向同一版本：
-      `https://github.com/acnh-game/acnh-manager/raw/refs/heads/main/packaging/nro/acnh-manager-<版本>.nro`。
-      该文件永久保留，不能被后续版本覆盖；
+- [x] 最终 NRO 与签名 Manifest 记录的大小、SHA-256 一致；`pkgbuild.json` 的 update 资产指向
+      同一版本的 GitHub Release：
+      `https://github.com/acnh-game/acnh-manager/releases/download/v<版本>/acnh-manager-<版本>.nro`。
+      Release 附件只保留这一份 NRO，发布工具不覆盖已存在附件；源码仓库不保存该二进制；
 - [ ] 本地测试仓库(`repo.json` + Sphaira 自定义商店源)能完成搜索→安装→更新→卸载;
 - [x] PR 里带上 `icon.png`(必需)与 `screen.png`/截图(推荐)。
 
-当前发布动作:2.5.0 的代码、重新生成的 forwarder、双签材料、内嵌 Agent 1.17.0 和版本化 NRO
-已经发布；商店更新由 PR #1219 提交 `acnh-manager-2.5.0.nro`。2.4.7 的 PR #1166、2.2.1 的
-PR #975 与 1.0.1 的初始收录 PR #852 均已合并；旧 2.4.6 PR #1163 已关闭并删除旧分支。
-PR #1219 的 `deploy` CI 与 Manifest 布局检查已通过，等待商店维护者审核。
-GitHub `v2.5.0` Release 已附上同名 NRO 资产，满足商店自动更新对发布资产的要求。
-下表的未勾选项表示本次 2.5.0 上架前仍需完成的发布动作，不代表功能未实现。
+当前状态:2.5.0 的代码、重新生成的 forwarder、双签材料、内嵌 Agent 1.17.0 和版本化 NRO
+已经发布；GitHub `v2.5.0` Release 附有同名 NRO 资产。人工提交的商店 PR #1219 未被合并，
+现已撤销并删除对应 fork 分支；官方商店仍停留在 2.4.7。下一版 Manager 按
+`docs/release-process.md` 的 GitHub Release 自动更新流程发布，不再预先提交人工商店 PR，
+先等待更新机器人创建 `[auto]` PR；只有机器人未处理时才使用手工兜底。
+
+更早的 2.4.7 PR #1166、2.2.1 PR #975 与 1.0.1 初始收录 PR #852 均已合并；旧 2.4.6
+PR #1163 已关闭并删除旧分支。下表的未勾选项表示本版商店验收仍需完成的项目，不代表功能未实现。
 
 官方商店 PR 的固定规则：
 
 - PR 标题、正文和评论不提及运行时私有发布域名；
-- `pkgbuild.json` 的 update 资产使用 GitHub 仓库中的不可变版本化 NRO；
+- `pkgbuild.json` 的 update 资产使用 GitHub Release 中的版本化 NRO，发布工具不覆盖该附件；
 - `pkgbuild.json` 的 `info.url` 使用 GitHub 仓库主页，不当作下载地址；
 - 商店元数据不参与 Manager 运行时更新源的定义。
 - 每个新 Manager 版本都从最新 `upstream/main` 建立新分支和 PR。如果上一版 Manager PR

@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 import pathlib
+import subprocess
 import tempfile
 import unittest
 
@@ -42,8 +43,8 @@ class ReleaseAssetTests(unittest.TestCase):
         )
         self.assertEqual(
             store_nro_url("2.4.6"),
-            "https://github.com/acnh-game/acnh-manager/raw/refs/heads/main/"
-            "packaging/nro/acnh-manager-2.4.6.nro",
+            "https://github.com/acnh-game/acnh-manager/releases/download/"
+            "v2.4.6/acnh-manager-2.4.6.nro",
         )
 
     def test_served_manifest_preserves_manager_and_legacy_view(self):
@@ -162,6 +163,103 @@ class ReleaseAssetTests(unittest.TestCase):
         self.assertNotIn("acnh-chat-code/guide", checker)
         self.assertNotIn("sh1 guide", checker)
         self.assertNotIn("deploying the guide", release)
+        self.assertNotIn("gitee", checker.lower())
+        self.assertNotIn("gitee", release.lower())
+
+    def test_no_manager_nro_binary_is_tracked(self):
+        self.assertEqual(list((REPO / "packaging").rglob("*.nro")), [])
+
+    def test_agent_release_archive_keeps_payloads_and_evidence(self):
+        lock = json.loads(
+            (REPO / "packaging" / "agent-lock.json").read_text(encoding="utf-8"))
+        record = REPO / "packaging" / "agent" / lock["agentVersion"]
+        for name in (
+            "subsdk9",
+            "main.npdm",
+            "acnh-agent.version",
+            "manifest.json",
+            "release.json",
+            "release.json.sig",
+        ):
+            with self.subTest(name=name):
+                self.assertTrue((record / name).is_file())
+
+    def test_github_release_publisher_requires_one_exact_asset(self):
+        tool = load_tool("manager_publish_github_release",
+                         "publish-github-release.py")
+        digest = "a" * 64
+        release = {
+            "tagName": "v2.5.1",
+            "isDraft": True,
+            "isPrerelease": False,
+            "assets": [{
+                "name": "acnh-manager-2.5.1.nro",
+                "size": 3,
+                "digest": "sha256:" + digest,
+                "state": "uploaded",
+            }],
+        }
+        tool.verify_state(
+            release, tag="v2.5.1", draft=True,
+            asset_name="acnh-manager-2.5.1.nro",
+            size=3, digest=digest)
+        release["assets"].append({"name": "extra.sha256"})
+        with self.assertRaises(tool.ReleaseError):
+            tool.verify_state(
+                release, tag="v2.5.1", draft=True,
+                asset_name="acnh-manager-2.5.1.nro",
+                size=3, digest=digest)
+
+    def test_manager_build_stamp_records_release_mode_and_source_hash(self):
+        tool = load_tool("manager_verify_release_stamp", "verify-release.py")
+        clean = (
+            b"2027-01-01T00:00:00Z+abcdef123456+src:0123abcd+release")
+        dirty = (
+            b"2027-01-01T00:00:00Z+abcdef123456-dirty+src:0123abcd+release")
+        dev = (
+            b"2027-01-01T00:00:00Z+abcdef123456+src:0123abcd+devaids")
+        clean_stamp = tool.STAMP_RE.search(clean)
+        dirty_stamp = tool.STAMP_RE.search(dirty)
+        dev_stamp = tool.STAMP_RE.search(dev)
+        self.assertIsNotNone(clean_stamp)
+        self.assertEqual(clean_stamp.group(1), b"0123abcd")
+        self.assertTrue(clean_stamp.group(0).endswith(b"+release"))
+        self.assertIn(b"-dirty", dirty_stamp.group(0))
+        self.assertTrue(dev_stamp.group(0).endswith(b"+devaids"))
+
+    def test_github_release_requires_main_and_remote_tag_at_head(self):
+        tool = load_tool("manager_publish_git_gate", "publish-github-release.py")
+        head = "a" * 40
+        remote_tag = head
+
+        def fake_run(command, *, check=True):
+            if command[:2] == ["git", "status"]:
+                stdout = ""
+            elif command[:3] == ["git", "symbolic-ref", "--quiet"]:
+                stdout = "main\n"
+            elif command[:2] == ["git", "rev-parse"] and command[2] == "HEAD":
+                stdout = head + "\n"
+            elif command[:2] == ["git", "rev-parse"]:
+                stdout = head + "\n"
+            elif command[:2] == ["git", "ls-remote"]:
+                stdout = (
+                    f"{head}\trefs/heads/main\n"
+                    f"{remote_tag}\trefs/tags/v2.5.1\n"
+                )
+            else:
+                raise AssertionError(command)
+            return subprocess.CompletedProcess(command, 0, stdout=stdout, stderr="")
+
+        original = tool.run
+        tool.run = fake_run
+        try:
+            tool.validate_git_state("2.5.1")
+            remote_tag = "b" * 40
+            with self.assertRaisesRegex(
+                    tool.ReleaseError, "remote tag v2.5.1"):
+                tool.validate_git_state("2.5.1")
+        finally:
+            tool.run = original
 
 
 if __name__ == "__main__":

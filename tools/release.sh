@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# ACNH-Manager release chain.  A full release builds the acnh-agent artifacts in a throwaway
-# container; --manager-only reuses the locked agent release without consulting or rebuilding
-# the agent tree.
+# ACNH-Manager release-preparation chain.  A full run imports/reuses the acnh-agent release and
+# prepares tracked inputs; the publishable clean NRO is rebuilt from a committed tree with
+# --manager-only, which reuses the locked agent without consulting or rebuilding the agent tree.
 #
 #   1) build and sign the acnh-agent release package in the pinned image (make release)
 #   2) derive main.npdm with acnh-agent's make-minimal-npdm.py from the original NPDM
 #   3) release gate + import -> packaging/agent-lock.json, packaging/agent/<ver>/, data/
 #   4) compile hbl from source and generate the forwarder NSP
 #   5) build the NRO (data/ is embedded into .rodata)
-#   6) publish the NRO into packaging/nro/ and build API + frozen Gitee manifests
-#   7) dual-sign both manifests (legacy .sig + .ed25519.sig)
+#   6) stage the NRO under ignored build/release/ and build the API manifest
+#   7) dual-sign the API manifest (legacy .sig + .ed25519.sig)
 #   8) verify: lock <-> release record <-> data/ <-> NRO <-> signature
 #   9) build the store package
 #
@@ -40,6 +40,7 @@ fi
 workspace_dir="$(cd "${repo_dir}/../.." && pwd)"
 image="devkitpro/devkita64:20260219@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282"
 stage="${repo_dir}/build/scratch/agent-release"
+release_dir="${repo_dir}/build/release"
 # Original ACNH main.npdm -- the only input of the NPDM derivation; acnh-agent keeps it
 # in the canonical workspace dump.
 original_npdm="${workspace_dir}/dump/acnh-3.0.3/exefs/main.npdm"
@@ -131,6 +132,7 @@ fi
 # the store's update asset both take it from here, so they cannot drift apart.
 app_version="$(sed -n 's/^APP_VERSION[[:space:]]*:=[[:space:]]*//p' "${repo_dir}/Makefile" | head -1 | tr -d '[:space:]')"
 [ -n "${app_version}" ] || { echo "error: APP_VERSION not found in ${repo_dir}/Makefile" >&2; exit 2; }
+release_nro="${release_dir}/acnh-manager-${app_version}.nro"
 # A release without a signature is a release nobody can install from: every shipped app
 # verifies the manifest before trusting it, so the key has to be here.
 [ -f "${signing_key}" ] || {
@@ -261,46 +263,45 @@ else
     step "4/9-5/9 skipping the forwarder and NRO build"
 fi
 
-step "6/9 publish the NRO into packaging/nro/ and build both served manifests"
+step "6/9 stage the NRO outside Git and build the API manifest"
 if [ "${skip_nro}" -eq 0 ]; then
-    mkdir -p "${repo_dir}/packaging/nro"
-    cp "${repo_dir}/acnh-manager.nro" "${repo_dir}/packaging/nro/acnh-manager-${app_version}.nro"
-    echo "  packaging/nro/acnh-manager-${app_version}.nro <- acnh-manager.nro"
-    echo "  commit it: this immutable URL is used by the signed manifest and this version's store PR"
+    mkdir -p "${release_dir}"
+    cp "${repo_dir}/acnh-manager.nro" "${release_nro}"
+    echo "  ${release_nro#"${repo_dir}"/} <- acnh-manager.nro"
+    echo "  release binaries stay outside Git; publish this file to the API and GitHub Release"
     python3 "${repo_dir}/tools/build-release-manifests.py" \
         --manager-version "${app_version}" \
-        --nro "${repo_dir}/packaging/nro/acnh-manager-${app_version}.nro"
+        --nro "${release_nro}"
 else
     echo "  skipped with --skip-nro"
 fi
 
-step "7/9 dual-sign the mirrored Gitee/API manifest"
+step "7/9 dual-sign the API manifest"
 python3 "${repo_dir}/tools/sign-manifest.py" \
     --key "${signing_key}" \
     --ed25519-key "${ed25519_signing_key}"
-cp "${repo_dir}/agent-manifest.json" \
-    "${repo_dir}/packaging/static/agent-manifest.json"
-cp "${repo_dir}/agent-manifest.json.sig" \
-    "${repo_dir}/packaging/static/agent-manifest.json.sig"
-cp "${repo_dir}/agent-manifest.json.ed25519.sig" \
-    "${repo_dir}/packaging/static/agent-manifest.json.ed25519.sig"
 
 step "8/9 verify: lock <-> release record <-> data/ <-> NRO <-> signature"
 if [ "${skip_nro}" -eq 0 ]; then
-    python3 "${repo_dir}/tools/verify-release.py" --nro "${repo_dir}/acnh-manager.nro"
+    python3 "${repo_dir}/tools/verify-release.py" --nro "${release_nro}"
 else
     python3 "${repo_dir}/tools/verify-release.py"
 fi
 
 if [ "${skip_store}" -eq 0 ]; then
     step "9/9 build the store package"
-    python3 "${repo_dir}/tools/make-store-package.py"
+    python3 "${repo_dir}/tools/make-store-package.py" --nro "${release_nro}"
 else
     step "9/9 skipping the store package"
 fi
 
 echo
-echo "Manager build, API assets, and Gitee compatibility bridge are ready."
-echo "The release is not complete until the API static release is uploaded and verified."
-echo "After uploading the API release and pushing both remotes, run:"
-echo "  python3 tools/check-distribution.py"
+echo "Manager build, signed API manifest, store inputs, and a local release NRO are ready."
+echo "Only a +release candidate without -dirty is publishable."
+echo "If this run changed build inputs, commit them and rebuild cleanly with --manager-only."
+echo "The release is not complete until the API static release and GitHub Release are published."
+echo "After committing and pushing the tracked release records and tag, run:"
+echo "  python3 tools/publish-static-release.py --nro ${release_nro} --apply"
+echo "  python3 tools/publish-github-release.py --nro ${release_nro} --notes-file <notes> --prepare"
+echo "  python3 tools/publish-github-release.py --notes-file <notes> --publish"
+echo "  python3 tools/check-distribution.py --nro ${release_nro}"

@@ -1004,8 +1004,10 @@ void TestEd25519() {
         return std::string((std::istreambuf_iterator<char>(file)),
                            std::istreambuf_iterator<char>());
     };
-    const std::string published_manifest = load("../agent-manifest.json");
-    const std::string published_signature = load("../agent-manifest.json.ed25519.sig");
+    const std::string published_manifest =
+        load("../packaging/static/agent-manifest.json");
+    const std::string published_signature =
+        load("../packaging/static/agent-manifest.json.ed25519.sig");
     const std::string published_key_bytes = load("../data/agent_ed25519_pubkey.bin");
     CHECK(!published_manifest.empty());
     CHECK(published_signature.size() == 64);

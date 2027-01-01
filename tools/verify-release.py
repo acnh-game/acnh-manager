@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that the release assets kept in this repo all agree with each other.
+"""Check that the tracked release records, signatures and supplied NRO agree with each other.
 
 The chain has one link nobody watches: "is the payload inside the NRO in my hand really the
 one the lock describes?".  This tool turns that into an exit code, so it can run before a
@@ -23,6 +23,9 @@ Checks:
      committed without (re-)signing would be rejected by one or both client generations, which
      is exactly the kind of silent release breakage this tool exists to catch.  A missing
      openssl is a release failure because the signatures cannot be proven.
+
+Manager binaries are release artifacts, not tracked files.  Pass the final artifact with --nro
+to bind its bytes and hash to the signed Manager update record.
 
 Usage:
     python3 tools/verify-release.py                          # repo assets only
@@ -69,7 +72,8 @@ ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
 # (see tools/build.sh): UTC time + this repo's commit + [-dirty] + 8 hex chars of the
 # source/ tree hash.
 STAMP_RE = re.compile(
-    rb"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\+[0-9a-f]+(?:-dirty)?\+src:([0-9a-f]{8})")
+    rb"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\+[0-9a-f]+"
+    rb"(?:-dirty)?\+src:([0-9a-f]{8})(?:\+(?:release|devaids))?")
 
 
 def show(path: pathlib.Path) -> str:
@@ -177,7 +181,8 @@ def check_manifest_signature(report: Report, manifest: pathlib.Path, label: str)
 
 
 def check_served_manifest(report: Report, path: pathlib.Path,
-                          allow_legacy_compat: bool, label: str) -> None:
+                          allow_legacy_compat: bool, label: str,
+                          nro: pathlib.Path | None = None) -> None:
     """Verify one served manifest against its immutable Agent record.
 
     The release lock binds the Agent embedded in the current Manager NRO.  The served
@@ -226,7 +231,7 @@ def check_served_manifest(report: Report, path: pathlib.Path,
         normalized_agent, overlay, overlay_ok = strip_legacy_agent_compat(
             served_without_manager.get("agent"), expected.get("agent"))
         report.check(overlay_ok,
-                     "Gitee bridge uses only the approved legacy Agent compatibility fields",
+                     "API manifest uses only the approved legacy Agent compatibility fields",
                      f"overlay={overlay!r}")
         served_without_manager["agent"] = normalized_agent
     report.check(served_without_manager == expected,
@@ -270,8 +275,14 @@ def check_served_manifest(report: Report, path: pathlib.Path,
     report.check(manager_entry.get("url") == nro_url(app_version()),
                  f"{label} Manager URL uses api.lextuo.com",
                  f"actual {manager_entry.get('url')!r}")
-    nro = REPO_ROOT / "packaging" / "nro" / f"acnh-manager-{app_version()}.nro"
-    if report.check(nro.is_file(), f"{label} Manager NRO exists locally"):
+    manager_size = manager_entry.get("size")
+    manager_sha256 = manager_entry.get("sha256")
+    report.check(isinstance(manager_size, int) and manager_size > 0,
+                 f"{label} Manager size is a positive integer")
+    report.check(isinstance(manager_sha256, str) and
+                 re.fullmatch(r"[0-9a-f]{64}", manager_sha256) is not None,
+                 f"{label} Manager SHA-256 is a lowercase 64-digit digest")
+    if nro is not None and report.check(nro.is_file(), f"Manager NRO exists: {show(nro)}"):
         report.check(manager_entry.get("size") == nro.stat().st_size,
                      f"{label} Manager size matches the NRO")
         report.check(str(manager_entry.get("sha256", "")).lower() == sha256_of(nro),
@@ -313,8 +324,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--record", type=pathlib.Path, default=None,
                         help="release-record directory (default: packaging/agent/<version from the lock>)")
     parser.add_argument("--nro", type=pathlib.Path, default=None,
-                        help="also check that this NRO really embeds the same bytes")
+                        help="also bind this final release artifact to the signed record")
+    parser.add_argument("--require-release-build", action="store_true",
+                        help="with --nro, reject dirty, development, or unstamped builds")
     args = parser.parse_args(argv)
+    if args.require_release_build and args.nro is None:
+        parser.error("--require-release-build requires --nro")
 
     report = Report()
 
@@ -429,15 +444,10 @@ def main(argv: list[str] | None = None) -> int:
                  "manifest.bin equals the record's manifest.json")
     check_served_manifest(
         report,
-        REPO_ROOT / "agent-manifest.json",
-        True,
-        "Gitee served manifest",
-    )
-    check_served_manifest(
-        report,
         REPO_ROOT / "packaging" / "static" / "agent-manifest.json",
         True,
         "API canonical manifest",
+        args.nro,
     )
     for name, data_name in PAYLOAD_MAP.items():
         path = args.data / data_name
@@ -511,12 +521,19 @@ def main(argv: list[str] | None = None) -> int:
         report.check(expected in found,
                      "the NRO was built from the current source tree (src: stamp matches)",
                      f"NRO={found or 'none'} current={expected} -- source changed but the NRO was not rebuilt")
-        if any("-dirty" in stamp for stamp in stamps):
+        if args.require_release_build:
+            report.check(bool(stamps),
+                         "a formal release NRO carries a build stamp")
+            report.check(not any("-dirty" in stamp for stamp in stamps),
+                         "the NRO was built from a clean worktree",
+                         "the build stamp contains -dirty")
+            report.check(any(stamp.endswith("+release") for stamp in stamps),
+                         "the NRO is a release build without development aids",
+                         "the build stamp does not contain +release")
+        elif any("-dirty" in stamp for stamp in stamps):
             print("  note the NRO stamp says -dirty: the repo was dirty at build time (not a release)")
 
     check_third_party(report)
-    check_manifest_signature(
-        report, REPO_ROOT / "agent-manifest.json", "Gitee served manifest")
     check_manifest_signature(
         report,
         REPO_ROOT / "packaging" / "static" / "agent-manifest.json",

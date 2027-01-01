@@ -86,6 +86,10 @@ class StaticReleaseTests(unittest.TestCase):
                 ],
             )
             self.assertTrue(all(item.immutable for item in plan[:4]))
+            manager_artifact = next(
+                item for item in plan if item.relative_path.startswith("manager/"))
+            self.assertIsNone(manager_artifact.local_path)
+            self.assertEqual(manager_artifact.sha256, sha256(b"nro"))
             self.assertFalse(plan[-1].immutable)
 
     def test_safe_relative_rejects_escape_paths(self):
@@ -119,6 +123,20 @@ class StaticReleaseTests(unittest.TestCase):
             script_path = pathlib.Path(temporary_dir) / "install.sh"
             script_path.write_text(script, encoding="utf-8")
             subprocess.run(["bash", "-n", str(script_path)], check=True)
+
+    def test_missing_local_manager_verifies_the_existing_immutable_copy(self):
+        tool = load_tool()
+        artifact = tool.Artifact(
+            None,
+            "manager/acnh-manager-2.5.0.nro",
+            3,
+            sha256(b"nro"),
+            "application/octet-stream",
+            True,
+        )
+        script = tool.remote_install_script([artifact], [None])
+        self.assertIn("ensure_versioned ", script)
+        self.assertIn("manager/acnh-manager-2.5.0.nro", script)
 
 
 if __name__ == "__main__":

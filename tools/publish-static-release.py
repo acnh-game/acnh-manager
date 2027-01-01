@@ -35,7 +35,7 @@ VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$")
 
 @dataclasses.dataclass(frozen=True)
 class Artifact:
-    local_path: pathlib.Path
+    local_path: pathlib.Path | None
     relative_path: str
     size: int
     sha256: str
@@ -117,7 +117,8 @@ def checked_artifact(
     return Artifact(local_path, relative_path, size, digest, content_type, immutable)
 
 
-def build_release_plan(repo_root: pathlib.Path = REPO_ROOT) -> list[Artifact]:
+def build_release_plan(repo_root: pathlib.Path = REPO_ROOT,
+                       nro: pathlib.Path | None = None) -> list[Artifact]:
     manifest_path = repo_root / "packaging" / "static" / STABLE_MANIFEST
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if not isinstance(manifest, dict):
@@ -149,14 +150,32 @@ def build_release_plan(repo_root: pathlib.Path = REPO_ROOT) -> list[Artifact]:
         ))
 
     nro_name = f"acnh-manager-{manager_version}.nro"
-    plan.append(checked_artifact(
-        repo_root / "packaging" / "nro" / nro_name,
-        f"manager/{nro_name}",
-        manager.get("size"),
-        manager.get("sha256"),
-        "application/octet-stream",
-        True,
-    ))
+    manager_relative = f"manager/{nro_name}"
+    manager_size = manager.get("size")
+    manager_sha256 = manager.get("sha256")
+    if not isinstance(manager_size, int) or manager_size <= 0:
+        raise ValueError("manager.size must be a positive integer")
+    if (not isinstance(manager_sha256, str) or
+            re.fullmatch(r"[0-9a-f]{64}", manager_sha256) is None):
+        raise ValueError("manager.sha256 must be a lowercase SHA-256 digest")
+    if nro is None:
+        plan.append(Artifact(
+            None,
+            manager_relative,
+            manager_size,
+            manager_sha256,
+            "application/octet-stream",
+            True,
+        ))
+    else:
+        plan.append(checked_artifact(
+            nro,
+            manager_relative,
+            manager_size,
+            manager_sha256,
+            "application/octet-stream",
+            True,
+        ))
 
     for name in STABLE_SIGNATURES:
         path = manifest_path.parent / name
@@ -182,9 +201,13 @@ def build_release_plan(repo_root: pathlib.Path = REPO_ROOT) -> list[Artifact]:
     return plan
 
 
-def verify_local_release(repo_root: pathlib.Path) -> None:
+def verify_local_release(repo_root: pathlib.Path,
+                         nro: pathlib.Path | None) -> None:
+    command = [sys.executable, str(repo_root / "tools" / "verify-release.py")]
+    if nro is not None:
+        command.extend(["--nro", str(nro)])
     subprocess.run(
-        [sys.executable, str(repo_root / "tools" / "verify-release.py")],
+        command,
         cwd=repo_root,
         check=True,
     )
@@ -217,7 +240,7 @@ def ssh_run(host: str, arguments: list[str], *, input_text: str | None = None) -
 
 def remote_install_script(
     plan: list[Artifact],
-    stage_names: list[str],
+    stage_names: list[str | None],
 ) -> str:
     lines = [
         "set -euo pipefail",
@@ -272,6 +295,18 @@ def remote_install_script(
         "    mv -f -- \"$tmp\" \"$target\"",
         "    echo \"installed $target\"",
         "}",
+        "ensure_versioned() {",
+        "    target=$1",
+        "    expected=$2",
+        "    [ -e \"$target\" ] || { echo \"missing immutable file: $target\" >&2; return 3; }",
+        "    [ ! -L \"$target\" ] || { echo \"refusing symlink: $target\" >&2; return 2; }",
+        "    actual=$(sha256sum \"$target\" | awk '{print $1}')",
+        "    [ \"$actual\" = \"$expected\" ] || {",
+        "        echo \"immutable file hash differs: $target\" >&2",
+        "        return 4",
+        "    }",
+        "    echo \"verified $target\"",
+        "}",
         "install_stable() {",
         "    src=$1",
         "    target=$2",
@@ -300,11 +335,16 @@ def remote_install_script(
     ]
 
     for artifact, stage_name in zip(plan, stage_names, strict=True):
-        function = "install_versioned" if artifact.immutable else "install_stable"
-        lines.append(
-            f"{function} \"$stage/{stage_name}\" "
-            f"{shlex.quote(REMOTE_ROOT + '/' + artifact.relative_path)} "
-            f"{shlex.quote(artifact.sha256)}")
+        target = shlex.quote(REMOTE_ROOT + "/" + artifact.relative_path)
+        if artifact.local_path is None:
+            lines.append(
+                f"ensure_versioned {target} {shlex.quote(artifact.sha256)}")
+        else:
+            assert stage_name is not None
+            function = "install_versioned" if artifact.immutable else "install_stable"
+            lines.append(
+                f"{function} \"$stage/{stage_name}\" {target} "
+                f"{shlex.quote(artifact.sha256)}")
     lines.extend([
         "rollback_needed=0",
         "echo 'static release install committed'",
@@ -323,9 +363,12 @@ def deploy_to_server(host: str, plan: list[Artifact]) -> None:
     try:
         with tempfile.TemporaryDirectory(prefix="acnh-static-publish.") as temp:
             local_stage = pathlib.Path(temp)
-            stage_names: list[str] = []
+            stage_names: list[str | None] = []
             uploads: list[str] = []
             for index, artifact in enumerate(plan):
+                if artifact.local_path is None:
+                    stage_names.append(None)
+                    continue
                 name = f"{index:02d}"
                 shutil.copyfile(artifact.local_path, local_stage / name)
                 stage_names.append(name)
@@ -363,8 +406,14 @@ def verify_public_release(plan: list[Artifact]) -> None:
     print("public verification:")
     for artifact in plan:
         data, headers = fetch_artifact(artifact)
-        if data != artifact.local_path.read_bytes():
-            raise ValueError(f"public bytes differ: {artifact.relative_path}")
+        if artifact.local_path is not None:
+            if data != artifact.local_path.read_bytes():
+                raise ValueError(f"public bytes differ: {artifact.relative_path}")
+        else:
+            if len(data) != artifact.size:
+                raise ValueError(f"public size differs: {artifact.relative_path}")
+            if hashlib.sha256(data).hexdigest() != artifact.sha256:
+                raise ValueError(f"public hash differs: {artifact.relative_path}")
         if headers.get("Content-Length") != str(artifact.size):
             raise ValueError(
                 f"public size header differs: {artifact.relative_path}")
@@ -414,11 +463,14 @@ def main(argv: list[str] | None = None) -> int:
                         help=f"SSH host for the static server (default: {DEFAULT_HOST})")
     parser.add_argument("--apply", action="store_true",
                         help="upload and verify instead of only printing the plan")
+    parser.add_argument("--nro", type=pathlib.Path, default=None,
+                        help="final Manager NRO to upload; omit for Agent-only publication "
+                             "when the API already has the immutable Manager artifact")
     args = parser.parse_args(argv)
 
     try:
-        verify_local_release(REPO_ROOT)
-        plan = build_release_plan(REPO_ROOT)
+        verify_local_release(REPO_ROOT, args.nro)
+        plan = build_release_plan(REPO_ROOT, args.nro)
         print_plan(plan)
         if not args.apply:
             print("\ndry run; pass --apply to publish")

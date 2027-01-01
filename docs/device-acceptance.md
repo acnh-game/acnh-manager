@@ -1971,6 +1971,7 @@ forwarder，再从干净树执行 `tools/release.sh --manager-only`。最终 NRO
 - Gitee 镜像、API 正式源与指南页 API 接入通过 `tools/check-distribution.py`；
 - 上游 `spinarak` 打包出的 NRO 与发布件逐字节一致，生成的 `info.json` 与安装 Manifest 匹配；
 - Gitee `v2.5.0` Release 与 GitHub `v2.5.0` Release 已创建，GitHub Release 附同名 NRO；
-- 商店 PR #1219 的 `deploy` CI 与 Manifest 布局检查通过，等待商店维护者审核；
+- 商店 PR #1219 当时通过 `deploy` CI 与 Manifest 布局检查；该 PR 后续未合并，已于 2027-01-01
+  撤销并删除旧分支，下一版改走 GitHub Release 驱动的自动更新流程；
 - 本次发布流程没有新增 Manager 实机界面验收；Agent 1.17.0 相册删除的实机验证记录见
   Agent 仓库的发布说明。

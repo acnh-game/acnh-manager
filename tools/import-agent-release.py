@@ -23,10 +23,8 @@ Agent without a new NRO:
                                            release.json / release.json.sig
   data/manifest.bin                      embedded release manifest (json text)
   data/<name>.bin                        embedded payload files (renamed build inputs)
-  agent-manifest.json                    a temporary served view rebuilt by the release
-                                         pipeline; 2.4.6+ replaces it with a frozen Gitee
-                                         compatibility bridge and publishes the canonical API
-                                         manifest under packaging/static/
+  packaging/static/agent-manifest.json   the signed manifest uploaded to api.lextuo.com;
+                                         the release pipeline adds the Manager update object
 `data/` is devkitPro's DATA directory: the build turns each file into a symbol of the same
 name (`subsdk9.bin` -> `subsdk9_bin` / `subsdk9_bin_size`) and links it into the NRO's
 .rodata.  That is why the official channel needs neither romfs nor devoptab nor any service,
@@ -85,9 +83,26 @@ def fail(message: str) -> int:
     return 2
 
 
-def copy_if_different(source: pathlib.Path, destination: pathlib.Path) -> None:
-    if source.resolve() != destination.resolve():
-        shutil.copyfile(source, destination)
+def archive_agent_record(record_dir: pathlib.Path,
+                         sources: dict[str, pathlib.Path]) -> str | None:
+    """Create a new public Agent archive or prove an existing one is byte-identical."""
+    manifest = record_dir / "manifest.json"
+    exists = manifest.is_file()
+    if record_dir.exists() and not exists:
+        return f"incomplete immutable Agent record already exists: {record_dir}"
+    if exists:
+        for name, source in sources.items():
+            target = record_dir / name
+            if not target.is_file():
+                return f"existing Agent record is missing {name}: {record_dir}"
+            if target.read_bytes() != source.read_bytes():
+                return (f"Agent record already contains different {name}; "
+                        "existing release records are immutable")
+        return None
+    record_dir.mkdir(parents=True, exist_ok=True)
+    for name, source in sources.items():
+        shutil.copyfile(source, record_dir / name)
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -235,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(lock, indent=2))
         return 0
 
-    latest_path = REPO_ROOT / "agent-manifest.json"
+    latest_path = REPO_ROOT / "packaging" / "static" / "agent-manifest.json"
     previous_manager = None
     if args.remote_only:
         try:
@@ -247,26 +262,28 @@ def main(argv: list[str] | None = None) -> int:
             return fail("remote-only publishing requires the existing manager self-update object")
 
     lock_path = REPO_ROOT / "packaging" / "agent-lock.json"
-    if not args.remote_only:
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        lock_path.write_text(json.dumps(lock, indent=2) + "\n")
 
     # (1) Release record: original file names, packaging/agent/<version>/, held by this repo.
     #     The signed Agent manifest and signature sit beside the three installable payloads.
     record_dir = REPO_ROOT / "packaging" / "agent" / agent_version
-    record_dir.mkdir(parents=True, exist_ok=True)
-    record_files = {
-        "subsdk9": record_dir / "subsdk9",
-        "main.npdm": record_dir / "main.npdm",
-        "acnh-agent.version": record_dir / "acnh-agent.version",
-        "release.json": record_dir / "release.json",
-        "release.json.sig": record_dir / "release.json.sig",
+    record_sources = {
+        "subsdk9": args.nso,
+        "main.npdm": args.npdm,
+        "acnh-agent.version": args.version_json,
+        "release.json": args.release_json,
+        "release.json.sig": args.release_signature,
     }
-    copy_if_different(args.nso, record_files["subsdk9"])
-    copy_if_different(args.npdm, record_files["main.npdm"])
-    record_files["acnh-agent.version"].write_bytes(args.version_json.read_bytes())
-    copy_if_different(args.release_json, record_files["release.json"])
-    copy_if_different(args.release_signature, record_files["release.json.sig"])
+    record_files = {
+        name: record_dir / name for name in record_sources
+    }
+    record_manifest = record_dir / "manifest.json"
+    record_already_exists = record_manifest.is_file()
+    record_error = archive_agent_record(record_dir, record_sources)
+    if record_error is not None:
+        return fail(record_error)
+    if not args.remote_only:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path.write_text(json.dumps(lock, indent=2) + "\n")
 
     # (2) Embedded payload: renamed copies of the record above, placed in devkitPro's DATA
     #     directory so bin2s turns them into .rodata symbols at build time.
@@ -332,9 +349,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     # The record keeps the original file name; the embedded copy is renamed manifest.bin.
     # Re-importing an existing immutable record must not rewrite it merely to change its public
-    # base URL.  Published Manifest generation applies the API/Gitee address split separately.
-    record_manifest = record_dir / "manifest.json"
-    record_already_exists = record_manifest.is_file()
+    # base URL.  Published Manifest generation applies the API address separately.
     manifest_text = json.dumps(manifest, indent=2) + "\n"
     if record_already_exists:
         manifest_text = record_manifest.read_text(encoding="utf-8")
@@ -349,6 +364,7 @@ def main(argv: list[str] | None = None) -> int:
         manifest_path = data_dir / "manifest.bin"
         manifest_path.write_text(manifest_text)
         # The release pipeline adds Manager self-update and the legacy view before signing.
+        latest_path.parent.mkdir(parents=True, exist_ok=True)
         latest_path.write_text(json.dumps(with_legacy_agent_compat(manifest), indent=2) + "\n")
 
     print(f"imported agent {agent_version} (commit {release_identity['commit']})")

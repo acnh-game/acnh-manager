@@ -20,6 +20,14 @@ PROFILE = "v3_0_3"
 
 
 class AgentReleaseTests(unittest.TestCase):
+    def _importer(self, name: str):
+        spec = importlib.util.spec_from_file_location(name, IMPORTER_PATH)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        assert spec.loader is not None
+        spec.loader.exec_module(module)
+        return module
+
     def _keypair(self, root: pathlib.Path) -> tuple[pathlib.Path, bytes]:
         private_key = root / "agent-release.pem"
         subprocess.run(
@@ -156,6 +164,31 @@ class AgentReleaseTests(unittest.TestCase):
                     agent_release.ReleaseEvidenceError, "nsoSha256"):
                 self._validate(fixture)
 
+    def test_public_agent_archive_is_append_only(self):
+        importer = self._importer("manager_import_agent_archive_test")
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            root = pathlib.Path(temporary_dir)
+            sources = root / "sources"
+            sources.mkdir()
+            names = ("subsdk9", "main.npdm", "acnh-agent.version",
+                     "release.json", "release.json.sig")
+            source_paths = {}
+            for name in names:
+                path = sources / name
+                path.write_bytes(("old-" + name).encode())
+                source_paths[name] = path
+            record = root / "record"
+            record.mkdir()
+            (record / "manifest.json").write_text("{}\n", encoding="utf-8")
+            for name in names:
+                (record / name).write_bytes(source_paths[name].read_bytes())
+
+            self.assertIsNone(importer.archive_agent_record(record, source_paths))
+            source_paths["subsdk9"].write_bytes(b"different")
+            error = importer.archive_agent_record(record, source_paths)
+            self.assertIn("release records are immutable", error)
+            self.assertEqual((record / "subsdk9").read_bytes(), b"old-subsdk9")
+
     def test_wrong_game_build_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary_dir:
             fixture = self._fixture(pathlib.Path(temporary_dir))
@@ -225,13 +258,14 @@ class AgentReleaseTests(unittest.TestCase):
             }]}), encoding="utf-8")
             manager = {
                 "version": "2.4.2",
-                "url": "https://gitee.com/acnh-game/acnh-manager/raw/main/"
-                       "packaging/nro/acnh-manager-2.4.2.nro",
+                "url": "https://api.lextuo.com/acnh/releases/manager/"
+                       "acnh-manager-2.4.2.nro",
                 "size": 123,
                 "sha256": "a" * 64,
                 "changelog": "",
             }
-            latest = root / "agent-manifest.json"
+            latest = root / "packaging" / "static" / "agent-manifest.json"
+            latest.parent.mkdir(parents=True)
             latest.write_text(json.dumps({
                 "schema": 1,
                 "agent": {"version": "1.15.1", "commit": "ca9e7ba7e9ae"},

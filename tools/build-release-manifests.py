@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the same canonical served manifest for the API and Gitee entry points."""
+"""Build the signed-release manifest served by api.lextuo.com."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from served_manifest import with_legacy_agent_compat
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_LOCK = REPO_ROOT / "packaging" / "agent-lock.json"
 API_MANIFEST = REPO_ROOT / "packaging" / "static" / "agent-manifest.json"
-GITEE_MANIFEST = REPO_ROOT / "agent-manifest.json"
 MAX_NRO_BYTES = 32 * 1024 * 1024
 
 
@@ -104,15 +103,12 @@ def main(argv: list[str] | None = None) -> int:
         served = with_legacy_agent_compat(
             manifest_with_manager(current_record, manager))
         write_atomic(API_MANIFEST, served)
-        write_atomic(GITEE_MANIFEST, served)
     except (OSError, KeyError, TypeError, ValueError) as error:
         print(f"error: {error}")
         return 1
 
     print(f"API manifest: {API_MANIFEST.relative_to(REPO_ROOT)} "
           f"(Agent {current_version}, Manager {version})")
-    print(f"Gitee mirror: {GITEE_MANIFEST.relative_to(REPO_ROOT)} "
-          f"(same bytes, Agent {current_version}, Manager {version})")
     return 0
 
 

@@ -27,9 +27,10 @@ import sys
 import tempfile
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-DEFAULT_MANIFEST = REPO_ROOT / "agent-manifest.json"
-DEFAULT_P256_SIGNATURE = REPO_ROOT / "agent-manifest.json.sig"
-DEFAULT_ED25519_SIGNATURE = REPO_ROOT / "agent-manifest.json.ed25519.sig"
+DEFAULT_MANIFEST = REPO_ROOT / "packaging" / "static" / "agent-manifest.json"
+DEFAULT_P256_SIGNATURE = DEFAULT_MANIFEST.with_name(DEFAULT_MANIFEST.name + ".sig")
+DEFAULT_ED25519_SIGNATURE = DEFAULT_MANIFEST.with_name(
+    DEFAULT_MANIFEST.name + ".ed25519.sig")
 DEFAULT_P256_PUBKEY = REPO_ROOT / "data" / "agent_pubkey.bin"
 DEFAULT_ED25519_PUBKEY = REPO_ROOT / "data" / "agent_ed25519_pubkey.bin"
 DEFAULT_P256_KEY = pathlib.Path.home() / ".switch" / "acnh-manager-signing-key.pem"

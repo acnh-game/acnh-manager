@@ -10,13 +10,14 @@ import pathlib
 import urllib.error
 import urllib.request
 
-from release_paths import agent_base_url, MANIFEST_URL, nro_url
+from release_paths import agent_base_url, MANIFEST_URL, nro_url, store_nro_url
 from served_manifest import strip_legacy_agent_compat
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 STATIC_ROOT = "https://api.lextuo.com/acnh/releases/"
 UPSTREAM_REPO = "https://switch.cdn.fortheusers.org/repo.json"
+GITHUB_RELEASES = "https://api.github.com/repos/acnh-game/acnh-manager/releases"
 MAX_JSON = 2 * 1024 * 1024
 MAX_NRO = 32 * 1024 * 1024
 
@@ -114,7 +115,7 @@ def check_remote_agent_channel(report: "Report", manifest: dict, lock: dict) -> 
 
 
 def check_static_mirror(report: "Report", version: str,
-                        local_nro: pathlib.Path) -> None:
+                        expected_sha256: str) -> None:
     local_manifest = REPO_ROOT / "packaging" / "static" / "agent-manifest.json"
     manifest_bytes = local_manifest.read_bytes()
     remote_manifest = fetch(STATIC_ROOT + "agent-manifest.json", MAX_JSON)
@@ -156,8 +157,8 @@ def check_static_mirror(report: "Report", version: str,
 
     static_nro = fetch(
         STATIC_ROOT + f"manager/acnh-manager-{version}.nro", MAX_NRO)
-    report.check(sha256_of(static_nro) == sha256_of(local_nro.read_bytes()),
-                 "static Manager NRO matches the local release")
+    report.check(sha256_of(static_nro) == expected_sha256,
+                 "static Manager NRO matches the signed release record")
 
 
 class Report:
@@ -176,18 +177,36 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--require-store", action="store_true",
                         help="fail when the official store is not current")
+    parser.add_argument("--nro", type=pathlib.Path, default=None,
+                        help="optional final local NRO to compare with all published copies")
     args = parser.parse_args(argv)
     report = Report()
     version = app_version()
-    local_nro = REPO_ROOT / "packaging" / "nro" / f"acnh-manager-{version}.nro"
     print(f"distribution check: ACNH-Manager {version}")
 
-    print("\n[local]")
-    report.check(local_nro.is_file(), f"versioned NRO exists: {local_nro.name}")
-    if not local_nro.is_file():
+    local_manifest = json.loads(
+        (REPO_ROOT / "packaging" / "static" / "agent-manifest.json").read_text())
+    manager = local_manifest.get("manager")
+    if not report.check(isinstance(manager, dict),
+                        "local signed manifest carries a manager object"):
         return 1
-    expected_hash = sha256_of(local_nro.read_bytes())
-    expected_size = local_nro.stat().st_size
+    expected_hash = str(manager.get("sha256", "")).lower()
+    expected_size = manager.get("size")
+    if not report.check(len(expected_hash) == 64 and
+                        all(char in "0123456789abcdef" for char in expected_hash),
+                        "local signed manifest records a SHA-256 digest"):
+        return 1
+    if not report.check(isinstance(expected_size, int) and expected_size > 0,
+                        "local signed manifest records a positive size"):
+        return 1
+    if args.nro is not None:
+        print("\n[local]")
+        report.check(args.nro.is_file(), f"final NRO exists: {args.nro}")
+        if args.nro.is_file():
+            report.check(sha256_of(args.nro.read_bytes()) == expected_hash,
+                         "final NRO matches the signed release record")
+            report.check(args.nro.stat().st_size == expected_size,
+                         "final NRO size matches the signed release record")
     lock = json.loads((REPO_ROOT / "packaging" / "agent-lock.json").read_text())
     release_url = nro_url(version)
 
@@ -195,8 +214,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         release = fetch(release_url, MAX_NRO)
         report.check(sha256_of(release) == expected_hash,
-                     "API versioned NRO matches the local release")
-        check_static_mirror(report, version, local_nro)
+                     "API versioned NRO matches the signed release record")
+        report.check(len(release) == expected_size,
+                     "API versioned NRO size matches the signed release record")
+        check_static_mirror(report, version, expected_hash)
         manifest = fetch_json(MANIFEST_URL)
         check_remote_agent_channel(report, manifest, lock)
         manager = manifest.get("manager")
@@ -214,40 +235,38 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, urllib.error.URLError) as error:
         report.check(False, "API release endpoints are readable", str(error))
 
-    print("\n[gitee]")
+    print("\n[github release]")
     try:
-        gitee_manifest = fetch(
-            "https://gitee.com/acnh-game/acnh-manager/raw/main/"
-            "agent-manifest.json", MAX_JSON)
-        report.check(
-            gitee_manifest == (REPO_ROOT / "agent-manifest.json").read_bytes(),
-            "Gitee Manifest matches the local signed bytes")
-        manifest = json.loads(gitee_manifest)
-        report.check(
-            fetch("https://gitee.com/acnh-game/acnh-manager/raw/main/"
-                  "agent-manifest.json.sig", MAX_JSON) ==
-            (REPO_ROOT / "agent-manifest.json.sig").read_bytes(),
-            "Gitee P-256 signature matches the local bytes")
-        report.check(
-            fetch("https://gitee.com/acnh-game/acnh-manager/raw/main/"
-                  "agent-manifest.json.ed25519.sig", MAX_JSON) ==
-            (REPO_ROOT / "agent-manifest.json.ed25519.sig").read_bytes(),
-            "Gitee Ed25519 signature matches the local bytes")
-        check_remote_agent_channel(report, manifest, lock)
-        manager = manifest.get("manager")
-        report.check(isinstance(manager, dict), "manifest carries a manager object")
-        if isinstance(manager, dict):
-            report.check(manager.get("version") == version,
-                         "manifest manager version matches APP_VERSION",
-                         f"remote={manager.get('version')} local={version}")
-            report.check(manager.get("url") == release_url,
-                         "manifest uses this release's versioned NRO URL")
-            report.check(manager.get("size") == expected_size,
-                         "manifest manager size matches")
-            report.check(str(manager.get("sha256", "")).lower() == expected_hash,
-                         "manifest manager hash matches")
+        latest = fetch_json(GITHUB_RELEASES + "/latest")
+        report.check(latest.get("tag_name") == f"v{version}",
+                     "GitHub latest stable Release is this Manager version",
+                     f"latest={latest.get('tag_name')} expected=v{version}")
+        github_release = fetch_json(GITHUB_RELEASES + f"/tags/v{version}")
+        report.check(github_release.get("draft") is False,
+                     "GitHub Release is published, not a draft")
+        report.check(github_release.get("prerelease") is False,
+                     "GitHub Release is stable, not a prerelease")
+        assets = github_release.get("assets")
+        report.check(isinstance(assets, list) and len(assets) == 1,
+                     "GitHub Release contains exactly one asset")
+        if isinstance(assets, list) and len(assets) == 1:
+            asset = assets[0]
+            report.check(asset.get("name") == f"acnh-manager-{version}.nro",
+                         "GitHub Release asset has the versioned Manager filename")
+            report.check(asset.get("size") == expected_size,
+                         "GitHub Release metadata size matches the signed record")
+            report.check(asset.get("digest") == f"sha256:{expected_hash}",
+                         "GitHub Release metadata digest matches the signed record")
+            report.check(asset.get("browser_download_url") ==
+                         store_nro_url(version),
+                         "GitHub Release asset URL matches the store update URL")
+        github_nro = fetch(store_nro_url(version), MAX_NRO)
+        report.check(sha256_of(github_nro) == expected_hash,
+                     "GitHub Release asset matches the signed release record")
+        report.check(len(github_nro) == expected_size,
+                     "GitHub Release asset size matches the signed release record")
     except (OSError, ValueError, urllib.error.URLError) as error:
-        report.check(False, "Gitee endpoints are readable", str(error))
+        report.check(False, "GitHub Release asset is readable", str(error))
 
     print("\n[official store]")
     store_ok = False
