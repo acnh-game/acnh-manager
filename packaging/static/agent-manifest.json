@@ -6,12 +6,12 @@
     "minVersion": "0.1.0"
   },
   "agent": {
-    "version": "1.17.0",
-    "commit": "3d26279a5674",
+    "version": "1.18.0",
+    "commit": "225ecd87630f",
     "dirty": false,
     "buildFlags": 2
   },
-  "baseUrl": "https://api.lextuo.com/acnh/releases/agent/1.17.0/",
+  "baseUrl": "https://api.lextuo.com/acnh/releases/agent/1.18.0/",
   "changelog": "",
   "games": [
     {
@@ -26,8 +26,8 @@
           "name": "subsdk9",
           "source": "subsdk9",
           "target": "atmosphere/contents/01006F8002326000/exefs/subsdk9",
-          "size": 477556,
-          "sha256": "cbc09483d2b7d2c138d8b96e0d85521916f83a748f326091eb1e72ebeac63d40",
+          "size": 489034,
+          "sha256": "d00791dbfa0f216ccd5d0e51a641e9293477590084b5aac41cf02467c5a21505",
           "restart": "game"
         },
         {
@@ -43,17 +43,17 @@
           "source": "acnh-agent.version",
           "target": "atmosphere/contents/01006F8002326000/exefs/acnh-agent.version",
           "size": 250,
-          "sha256": "2763dc264f18067bbb1cb477472ffa4bfaa0078f0da78ce49f8d3af3ec5d94d5",
+          "sha256": "b6ebbed7f002c2e532a6e20d6e2f91157375e0adbe1933b04f6c3f5c6c371ae7",
           "restart": "none"
         }
       ]
     }
   ],
   "manager": {
-    "version": "2.5.0",
-    "url": "https://api.lextuo.com/acnh/releases/manager/acnh-manager-2.5.0.nro",
-    "size": 4384909,
-    "sha256": "c602efa64b3c8b848b1f13f82fdb72424f96a6696e53e94982396428b6d45485",
+    "version": "2.6.0",
+    "url": "https://api.lextuo.com/acnh/releases/manager/acnh-manager-2.6.0.nro",
+    "size": 4999309,
+    "sha256": "cf05535634c97612b7f181e1efb9924d79e11ac8638ab665d5304e472bd6f4c7",
     "changelog": ""
   }
 }
